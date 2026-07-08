@@ -1,4 +1,4 @@
-# FCode Quality
+# Code Quality Skill for Claude
 
 A code-quality audit suite for Claude Code. Skills + rules install **once globally**; each project keeps its own findings in `.audit/`. Hooks **only fire in projects that have `.audit/`**, so projects you don't audit pay zero token cost.
 
