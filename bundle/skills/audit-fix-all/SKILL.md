@@ -1,0 +1,166 @@
+---
+name: audit-fix-all
+description: Trigger ONLY on /audit-fix-all or "auto-fix all issues / AFK fix / fix everything". Unattended loop fixing every open `[!]` issue in priority order, max 100 iterations, ≤2 files / 50 lines per iter. Requires /audit all has populated findings first — do not trigger on empty .audit/findings/. For scanning use audit skill, for single fix use /audit fix.
+compatibility: Requires python3 (≥3.6) and bundled render.py at $HOME/.claude/skills/audit/scripts/render.py
+allowed-tools: Bash Read Write Edit
+---
+
+# Audit Fix All — autonomous loop
+
+Auto-fix every `[!]` item across all 11 categories, in priority order, until none remain.
+
+## Before running
+
+0. **First-run bootstrap** — if `.audit/` doesn't exist yet, run:
+   `python3 "$HOME/.claude/skills/audit/scripts/render.py" bootstrap`
+   (Note: with empty findings, this skill has nothing to fix — run `/audit all` first.)
+1. Read `RULES-CODE-QUALITY.md` (project root or `~/.claude/RULES-CODE-QUALITY.md`) — quality rules
+2. Read all `~/.claude/skills/audit/references/<category>.md` (rule definitions) and `.audit/findings/<category>.md` (open issues from prior scans)
+3. Read `.audit/*.json` — runtime state from prior `/audit all` run
+
+## Configuration
+
+| Setting | Value |
+|---|---|
+| `MAX_ITERATIONS` | 100 |
+| `MAX_LINES_PER_FIX` | 50 |
+| `MAX_FILES_PER_FIX` | 2 |
+
+If `MAX_ITERATIONS` is reached before completion → stop and report remaining issues.
+
+## Priority order
+
+Categories scanned in this fixed order, all 3 severities (🔴 → 🟡 → 🔵) within each:
+
+```
+Security → Logic → Performance → Error Handling → Testing
+        → Staging → Monitoring → Duplicate → Dead Code → Consistency
+        → Readability
+```
+
+Skip categories marked ⚫ N/A.
+
+## Loop
+
+### STEP 1 — Check completion
+
+If every 🔴/🟡/🔵 across the 11 `.audit/findings/<category>.md` files is `[x]` or `[~]` and no `⚠️ [?]` remains, **first confirm the project's own checks actually pass** before declaring done:
+
+```bash
+[ -s .audit/verify-cmd ] && { bash .audit/verify-cmd; echo "verify-exit=$?"; }
+```
+If `verify-cmd` exits non-zero, the build/tests are RED even though every finding is marked fixed — a fix broke something. Do NOT declare complete: add the failure to `.audit/findings/testing.md` as `[!]` and keep looping. Only when findings are all resolved AND `verify-cmd` passes (or is absent):
+
+```
+✅ QUALITY_COMPLETE — all issues resolved
+```
+
+Then write `.audit/complete-summary.json`:
+
+```json
+{
+  "date": "YYYY-MM-DD",
+  "fixed": 16,
+  "intentional": 8,
+  "files_modified": 10,
+  "lint_pass": true,
+  "remaining_critical": 0,
+  "remaining_high": 0,
+  "remaining_medium": 0,
+  "needs_decision": 5
+}
+```
+
+Run `python3 .claude/skills/audit/scripts/render.py complete-summary` → paste `report.md`. Stop.
+
+If blocked by unfixable items:
+
+```
+✖ BLOCKED — N items marked ⚠️ [?] need human decision
+```
+
+### STEP 2 — Pick next item
+
+- Count total `[!]` items → `TOTAL`
+- Track fixes done → `N`
+- Output one plain-text line at top of response: `── Iteration N/TOTAL ──`
+- Pick the highest-priority `[!]` per the priority order above
+
+### STEP 3 — Verify before fixing
+
+1. **Feature suggestion check** — would "fixing" this finding create a feature/file/class/SDK that doesn't currently exist in the project? (e.g. install Sentry, create `/health` endpoint, add `AppException` class, set up CI pipeline, write missing tests for uncovered code).
+   - YES → this finding should never have been written; mark `[~]` with note `"feature suggestion — out of audit scope (see ~/.claude/skills/audit/SKILL.md → Bug rule)"` and go to STEP 1. Do NOT implement the feature.
+   - NO → continue.
+2. Bug or intentional?
+   - Clearly intentional → mark `[~]` with note → go to STEP 1
+   - Uncertain → mark `⚠️ [?]` and emit:
+
+```
+⚠️  NEEDS YOUR DECISION
+  Item     : <category> — <description>
+  Location : file:line
+  Unsure   : <why>
+  Action   : open .audit/findings/<category>.md and either:
+             → Mark [~] if intentional (add a reason)
+             → Mark [!] to confirm it's a bug (will fix next run)
+```
+
+Then skip to next item.
+
+3. Snapshot — note for the affected file(s):
+   - Imports in use, function signatures, API response format, async chains, existing error handling
+
+### Fix rule — minimum viable change
+
+- Fix **exactly one issue per iteration**
+- Touch **only the file(s) directly involved** (max 2)
+- Do NOT refactor, rename, or improve surrounding code
+- Do NOT add validation, error handling, or features beyond the specific fix
+- If you notice another problem → add it to the relevant `.audit/findings/<category>.md`, do NOT fix it now
+- Max `MAX_LINES_PER_FIX` lines changed per file
+
+### STEP 4 — Regression check
+
+The `PostToolUse` hook runs a fast deterministic gate on every Write/Edit — it blocks on high-confidence mechanical violations (hardcoded secrets, debug/dump statements, weak md5/sha1). If it blocks → fix immediately, re-run.
+
+### STEP 5 — Quality gate
+
+The full RULES-CODE-QUALITY.md + 5-angle (Dev/Security/Ops/Scale/Maintainer) review is enforced at end of turn by the `Stop` hook, which auto-runs `/audit-rescan` over the diff. If it surfaces a violation → fix immediately, re-run.
+
+### STEP 6 — Update findings tracker (silently)
+
+Mark item fixed in `.audit/findings/<category>.md` (per-project state):
+
+```
+- [x] `file:line` — description — FIXED YYYY-MM-DD
+```
+
+### STEP 7 — Checkpoint and loop
+
+Write `.audit/gate.json` via Bash heredoc, render with `gate` command, paste `report.md`.
+
+For the exact gate.json schema + render flow + gate semantics, see:
+
+```
+~/.claude/skills/audit/references/checkpoint.md
+```
+
+⛔ If any visible item is still `false` → complete it before looping.
+
+Then loop to STEP 1.
+
+## Display rule
+
+After every render run:
+
+1. `python3 .claude/skills/audit/scripts/render.py <cmd>`
+2. `Read .audit/report.md`
+3. Paste content into response wrapped in ``` code block ```
+
+## Reference
+
+For per-issue fix mechanics (snapshot, fix scope, fix-summary.json schema), see the bundled reference:
+
+```
+~/.claude/skills/audit/references/fix-flow.md
+```
