@@ -166,6 +166,41 @@ The end-of-turn Stop gate also runs these linters, but **scoped to just the chan
 
 Runs BEFORE the LLM rescan (cheap gate first), timeout `FCODE_VERIFY_TIMEOUT` (default 300s, timeout = fail). No file → no behavior change.
 
+### Gate latency — how long the Stop gate makes you wait
+
+The gate spawns a **headless Claude sub-instance** (`claude -p "/audit-rescan"`) and the main
+session sits blocked until it returns, so its duration is felt directly. Measured on a
+10-line Python diff with 5 planted issues (one sample each — treat as orders of magnitude,
+not benchmarks):
+
+| Setup | Wall clock | Result |
+|---|---|---|
+| v3.1.1 and earlier | 140s | 5 issues |
+| **v3.1.2 gate-mode fast path** (default) | **91s** | same 3 CRITICALs; missed one MEDIUM |
+| fast path + `FCODE_RESCAN_MODEL=sonnet` | 50s | **missed the SQL injection** |
+
+The fast path is free: in gate mode the rescan now writes **only** `scan-issues.json` — the
+one file the gate reads — and skips `open-issues.json`, `perspective.json`, both `render.py`
+calls and the `report.md` paste. Those exist for a human reading the output; in gate mode
+nobody reads it. The category sweep, blast-radius pass, linters and 5-Angle review are
+unchanged, so nothing is judged less carefully — there are simply fewer round-trips.
+
+**Knobs** (all optional; unset = current behavior):
+
+| Env var | Default | Effect |
+|---|---|---|
+| `FCODE_RESCAN_MODEL` | unset → session model | `sonnet` / `haiku` for a faster, shallower scan |
+| `FCODE_RESCAN_TIMEOUT` | 480 | ⚠️ a **ceiling, not a speed dial** — the gate fails CLOSED, so lowering it turns a slow scan into a *blocked turn*, not a fast one |
+| `FCODE_VERIFY_TIMEOUT` | 300 | same caveat |
+
+⛔ `FCODE_VERIFY_TIMEOUT` + `FCODE_RESCAN_TIMEOUT` must stay under the Stop hook's own
+timeout in `settings.json` (900s). Raise them past it and the hook is SIGKILLed mid-run
+before it can emit a block — the gate then fails **open**.
+
+The cheapest speedup is not a flag: the gate fires **once per turn**, not per edit, and only
+when source files changed. Batching related edits into one turn costs one scan; splitting
+them across five turns costs five.
+
 ### Projects without git
 
 The gate needs a baseline to diff "what changed this turn". If the project **is** a git repo it diffs against `HEAD`. If it is **not** under git, bootstrap creates a **private shadow repo** at `.audit/.shadow` (via the installed `git` CLI) — it never puts a `.git` in your project, never touches any history, and excludes `node_modules/`, `.venv/`, etc. The gate diffs against that shadow and advances its baseline on each clean pass. Only if the `git` CLI itself is missing does the Stop gate fall back to doing nothing (fail-safe); `/audit all` and the per-edit `PostToolUse` grep still work regardless.
@@ -219,7 +254,7 @@ Re-run `./fcode-agent.sh`. Idempotent:
 - Modified bundled files (skills, references) → updated
 - User-modified `RULES-CODE-QUALITY.md` → preserved with a warning (never overwritten by default)
 - Hooks → **atomically replaced** by marker (no accumulation between versions)
-- `permissions.allow` → unioned (no duplicates)
+- `permissions.allow` → unioned (no duplicates); invalid legacy grants installed by ≤ v3.1.0 (`Write(...)` / `MultiEdit(...)` path rules) are dropped
 
 To force-update `RULES-CODE-QUALITY.md` (e.g. when upgrading to a bundled version that adds rules):
 
@@ -257,6 +292,10 @@ Clean those manually if you want a fully blank slate.
 | `git` | only for `/audit-rescan` to detect changed files |
 
 ## Version
+
+**v3.1.2** — Stop-gate latency. The headless rescan now takes a **gate-mode fast path**: it writes only `scan-issues.json` and skips the human-facing rendering (`open-issues.json`, `perspective.json`, both `render.py` calls, the `report.md` paste) that nothing reads when the gate spawned it — measured 140s → 91s on a small diff, with the review itself unchanged. New `FCODE_RESCAN_MODEL` env var to trade scan depth for speed. The gate's block message now falls back through `summary`/`short` when a scan writes a synonym instead of `description`, so a finding can never arrive with no explanation.
+
+**v3.1.1** — Fixed the startup warnings Claude Code prints for path-scoped `Write(...)` / `MultiEdit(...)` permission rules. Only `Edit(path)` is matched by file permission checks, and it already covers every file-editing tool, so the bundle now grants `Read(.claude/**)`, `Edit(.claude/**)`, `Read(.audit/**)`, `Edit(.audit/**)` only. Installing (or uninstalling) also purges the four legacy grants from an existing `~/.claude/settings.json`.
 
 **Unreleased (hardening)** — Two full adversarial reviews with per-finding verification. Closed Stop-gate fail-open paths (fails CLOSED on rescan crash/timeout; symmetric uninstall that keeps the user's own permissions; escape-counter fixes). Added a **parse-check `verify-cmd` fallback** for test-less projects and stack support for **Flutter/Dart, Electron security, Svelte/Astro**.
 

@@ -9,6 +9,25 @@ allowed-tools: Bash Read Write Edit
 
 Scan only files that changed recently and report **new** issues not already tracked.
 
+## ⚡ Gate mode vs manual mode — read this first
+
+`FCODE_RESCAN_RUNNING` set means `stop_gate.sh` spawned you headless. It reads **only
+`.audit/scan-issues.json`** and throws your stdout away — no human ever sees it. The
+main session is blocked waiting the whole time, so every avoidable turn is dead latency.
+
+| Step | Manual run | Gate run (`FCODE_RESCAN_RUNNING` set) |
+|---|---|---|
+| `.audit/scan-issues.json` (all severities) | write | **write — this is the only output that matters** |
+| `.audit/open-issues.json` | write | skip |
+| `render.py perspective` / `render.py open-issues` | run | skip |
+| Read + paste `.audit/report.md` | do | skip |
+| Verdict line (`✅ SAFE TO CLOSE` …) | print | skip |
+| `.audit/perspective.json` | write | skip — judge the 5 angles in your head, file any `issue` straight into `scan-issues.json` |
+| Category references | read what applies | read what applies |
+
+Everything else — the category sweep, blast-radius context, linters, the 5-Angle
+judgement — runs **identically** in both modes. Gate mode drops reporting, never rigor.
+
 ## Before running
 
 0. **First-run bootstrap** — if `.audit/` doesn't exist yet, run:
@@ -140,13 +159,17 @@ Rules:
 - The **Bug rule** still applies: an angle only fires on code that EXISTS in the diff — never to propose a missing feature.
 - Scope to changed files only (same git-diff slice as the category sweep) — do NOT 5-angle the whole repo.
 
-Write `.audit/perspective.json` (schema in `perspective.md`) covering only the changed files, then render and show it:
+**Manual run only** — write `.audit/perspective.json` (schema in `perspective.md`) covering
+only the changed files, then render and show it:
 
 ```
 python3 "$HOME/.claude/skills/audit/scripts/render.py" perspective
 ```
 
 Read `.audit/report.md` and paste into the response, then continue to Deterministic verify.
+
+**Gate run** (`FCODE_RESCAN_RUNNING` set) — skip the file, the render, and the paste. Still
+judge all five angles; any angle you mark `issue` goes straight into `scan-issues.json`.
 
 ## Deterministic verify — before the verdict (manual runs only)
 
@@ -164,9 +187,15 @@ fi
 
 ## Report
 
+**Gate run** (`FCODE_RESCAN_RUNNING` set): do step 1 and **stop there** — no
+`open-issues.json`, no render, no report, no verdict line. Write the file, end the turn.
+
 If new issues found:
 
-1. Write `.audit/scan-issues.json` (same format as `~/.claude/skills/audit/references/scan-flow.md`)
+1. Write `.audit/scan-issues.json` (same format as `~/.claude/skills/audit/references/scan-flow.md`).
+   Use that schema's key names exactly — `severity`, `category`, `file`, `description`,
+   `why`, `fix`. The gate prints `description` in its block message; invent a different
+   key and the main session gets a finding with no explanation and cannot fix it.
 2. Write `.audit/open-issues.json` (CRITICAL + HIGH only)
 3. `python3 "$HOME/.claude/skills/audit/scripts/render.py" open-issues`
 4. Read `.audit/report.md` and paste into response code block

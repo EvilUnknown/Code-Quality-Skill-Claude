@@ -22,7 +22,7 @@
 
 set -euo pipefail
 
-VERSION="3.0.0"
+VERSION="3.1.2"
 HOOK_MARKER="FCODE_QUALITY_MARKER"
 BRAND="FCode Quality"
 

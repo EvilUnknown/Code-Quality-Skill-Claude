@@ -6,7 +6,7 @@ Usage:
 
 Actions:
     install  Remove FCode-marked blocks from dst, append fresh blocks from src,
-             merge permissions.allow (union), then write dst.
+             merge permissions.allow (union, purging LEGACY_ALLOW), then write dst.
     remove   Remove FCode-marked blocks from dst, then write dst.
     count    Print how many FCode-marked blocks currently exist in dst; no write.
 
@@ -19,6 +19,17 @@ import sys
 import pathlib
 
 HOOK_KEYS = ("SessionStart", "PreToolUse", "PostToolUse", "Stop")
+
+# Path-scoped grants FCode used to install (≤ v3.0.0). Claude Code matches file
+# permissions on Edit(path) only — Write(path)/MultiEdit(path) rules match nothing
+# and are reported as invalid at startup. Edit(path) already covers every
+# file-editing tool, so these are purged on install and on uninstall.
+LEGACY_ALLOW = (
+    "Write(.claude/**)",
+    "MultiEdit(.claude/**)",
+    "Write(.audit/**)",
+    "MultiEdit(.audit/**)",
+)
 
 
 def loads_lenient(text):
@@ -89,6 +100,7 @@ def main():
 
     removed = 0
     added = 0
+    perms_migrated = 0
 
     # 1. Remove all FCode-installed blocks (atomic replace pattern).
     for key in HOOK_KEYS:
@@ -108,11 +120,14 @@ def main():
         if not dst_hooks:
             dst.pop("hooks", None)
 
-        # Merge permissions.allow (union).
+        # Merge permissions.allow (union), dropping grants older versions installed.
         if "permissions" in src:
             src_allow = src["permissions"].get("allow", [])
             dst_perms = dst.setdefault("permissions", {})
             dst_allow = dst_perms.setdefault("allow", [])
+            kept = [e for e in dst_allow if e not in LEGACY_ALLOW]
+            perms_migrated = len(dst_allow) - len(kept)
+            dst_allow[:] = kept
             for entry in src_allow:
                 if entry not in dst_allow:
                     dst_allow.append(entry)
@@ -123,7 +138,7 @@ def main():
     if action != "install" and "permissions" in src and "permissions" in dst:
         src_allow = src["permissions"].get("allow", [])
         dst_allow = dst["permissions"].get("allow", [])
-        kept = [e for e in dst_allow if e not in src_allow]
+        kept = [e for e in dst_allow if e not in src_allow and e not in LEGACY_ALLOW]
         perms_removed = len(dst_allow) - len(kept)
         # Only touch 'allow' — never drop the whole permissions object, which would
         # take the user's own sibling keys (deny / ask / additionalDirectories) with it.
@@ -142,6 +157,8 @@ def main():
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     dst_path.write_text(json.dumps(dst, indent=2) + "\n")
     perms_note = f" · removed {perms_removed} permission grant(s)" if perms_removed else ""
+    if perms_migrated:
+        perms_note += f" · dropped {perms_migrated} invalid legacy grant(s)"
     print(f"  hooks: removed {removed} old · added {added} new{perms_note}")
     return 0
 

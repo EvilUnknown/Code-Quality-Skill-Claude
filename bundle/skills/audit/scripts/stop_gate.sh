@@ -163,8 +163,18 @@ fi
 
 printf '{"issues":[]}' > "$A/scan-issues.json"   # clear stale verdict before scanning
 list_changed > "$A/.changed-files" 2>/dev/null   # authoritative diff list for the rescan (git-free)
+
+# FCODE_RESCAN_MODEL — the scan model is the single biggest lever on how long the
+# main session sits blocked. Unset → inherit the session default (most thorough).
+# Set to a faster alias (e.g. "sonnet", "haiku") to trade some depth for latency.
+# Deliberately unquoted below so the flag splits into two argv entries; a model
+# alias never contains whitespace. Empty → expands to nothing (bash 3.2 safe).
+MODEL_OPT=""
+[ -n "${FCODE_RESCAN_MODEL:-}" ] && MODEL_OPT="--model ${FCODE_RESCAN_MODEL}"
+
 RRC=0
-( cd "$PROJ" && FCODE_RESCAN_RUNNING=1 timed "${FCODE_RESCAN_TIMEOUT:-480}" claude -p "/audit-rescan" --dangerously-skip-permissions >/dev/null 2>&1 ) || RRC=$?
+# shellcheck disable=SC2086
+( cd "$PROJ" && FCODE_RESCAN_RUNNING=1 timed "${FCODE_RESCAN_TIMEOUT:-480}" claude -p "/audit-rescan" $MODEL_OPT --dangerously-skip-permissions >/dev/null 2>&1 ) || RRC=$?
 rm -f "$A/.changed-files"                          # consumed — never leave it to go stale for a manual run
 
 # Fail CLOSED: a crash / timeout (non-zero exit) is NOT "clean". scan-issues.json
@@ -190,10 +200,18 @@ if not iss:
 order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
 iss.sort(key=lambda i: order.get(str(i.get("severity", "")).upper(), 9))
 rows = []
+# The schema says "description", but a weaker model can drift to a synonym. Falling
+# back keeps the block message actionable instead of naming a file with no reason.
+def text(i):
+    for k in ("description", "summary", "short", "issue", "message"):
+        v = i.get(k)
+        if v:
+            return str(v)
+    return "(no description — see .audit/scan-issues.json)"
 for i in iss[:10]:
     rows.append("- %s %s %s: %s" % (
         str(i.get("severity", "?")).upper(), i.get("category", ""),
-        i.get("file", ""), i.get("description", "")))
+        i.get("file", ""), text(i)))
 extra = "" if len(iss) <= 10 else "\n… and %d more" % (len(iss) - 10)
 reason = ("[fcode] audit-rescan found %d unresolved issue(s) — CRITICAL/HIGH/MEDIUM — in your new code. "
           "FIX all of them before finishing (full report in .audit/report.md):\n%s%s"
