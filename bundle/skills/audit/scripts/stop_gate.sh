@@ -311,9 +311,18 @@ import json, sys
 try:
     d = json.load(open(sys.argv[1]))
 except Exception:
-    d = {}
-iss = d.get("issues", []) if isinstance(d, dict) else []
-iss = [i for i in iss if str(i.get("severity", "")).upper() in ("CRITICAL", "HIGH", "MEDIUM")]
+    d = None
+# An unreadable verdict is NOT a clean verdict. The file is pre-cleared to
+# {"issues":[]} before the scan, so garbage here means the rescan exited 0
+# without leaving anything we can trust — the diff was never verified. Same
+# reasoning as the crash/timeout path above: fail CLOSED, not open.
+if not isinstance(d, dict) or not isinstance(d.get("issues"), list):
+    print(json.dumps({"decision": "block", "reason":
+          "[fcode] audit-rescan finished but .audit/scan-issues.json is unreadable, "
+          "so this change has NOT been verified. Run /audit-rescan manually, fix any "
+          "issues, then finish."}))
+    sys.exit(0)
+iss = [i for i in d["issues"] if str(i.get("severity", "")).upper() in ("CRITICAL", "HIGH", "MEDIUM")]
 if not iss:
     sys.exit(0)          # clean → no output → allow
 order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
