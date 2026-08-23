@@ -35,8 +35,9 @@ judgement — runs **identically** in both modes. Gate mode drops reporting, nev
 1. Read `RULES-CODE-QUALITY.md` (project root or `~/.claude/RULES-CODE-QUALITY.md`)
 2. Read all `.audit/findings/<category>.md` (per-project state) to recognize already-tracked issues
 3. Determine the changed files:
-   - **Gate run** (`FCODE_RESCAN_RUNNING` is set) → read the authoritative list the Stop gate just wrote to `.audit/.changed-files`.
+   - **Gate run** (`FCODE_RESCAN_RUNNING` is set) → read the authoritative list the Stop gate just wrote to `.audit/.changed-files`. Scan **exactly** that list — the gate may have capped a runaway diff (`FCODE_MAX_DIFF_FILES`, default 40) and parked the remainder in `.audit/.changed-files-deferred`; those are the *next* turns' work, not yours.
    - **Manual run** (flag unset) → compute it fresh and **ignore any stale `.audit/.changed-files`**: a git repo → `git status --porcelain` / `git diff --name-only HEAD`; a non-git project that has a shadow → `git --git-dir=.audit/.shadow --work-tree=. status --porcelain`.
+   - If `.audit/.changed-files-deferred` is non-empty, the diff you were given is a **slice**, not the whole change. Never print `✅ SAFE TO CLOSE` off a slice — say how many files were deferred and that they scan on the following turns.
 
 ## What to skip
 

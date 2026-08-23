@@ -2,6 +2,10 @@
 
 Find the highest-priority `[!]` item across all `.audit/findings/<category>.md` files (per-project state) and fix exactly that one.
 
+## First: reclaim escaped findings
+
+If `.audit/escaped-issues.json` exists, the Stop gate released a turn with those findings unresolved (its escape hatch fired so the session would not be trapped). They are real and unfixed, and nothing else will fold them in. Append each to the matching `findings/<category>.md` as `[!]` — deduping against what is already tracked — then **delete `escaped-issues.json`**. Only after that, pick the highest-priority item below.
+
 ## Priority order
 
 ```

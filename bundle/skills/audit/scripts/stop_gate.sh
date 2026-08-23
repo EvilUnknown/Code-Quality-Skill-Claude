@@ -16,8 +16,14 @@
 #   .rescan-blocked     checksum of the diff we last blocked on → escape if unchanged
 #   .rescan-blockcount  consecutive blocks → hard cap (≥5) to avoid pathological loops
 #   .rescan-samediff    consecutive blocks on the SAME diff → escape at ≥3
+#   escaped-issues.json findings an escape hatch released unresolved — kept here
+#                       because the next scan wipes scan-issues.json
+#   .changed-files-deferred  files a runaway diff pushed out of THIS turn's scan
+#                       (they stay unverified and get picked up on later turns)
 #   .shadow             private git repo used as the diff baseline when the project
 #                       itself is NOT under git (never touches the user's history)
+#
+# Env: FCODE_MAX_DIFF_FILES (default 40) — max files handed to one rescan.
 #
 # The Stop hook already short-circuits when FCODE_RESCAN_RUNNING is set, so the
 # headless rescan sub-instance never re-enters this script.
@@ -37,6 +43,11 @@ SHADOW="$A/.shadow"
 IS_SHADOW=0
 if git -C "$PROJ" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   SG() { git -C "$PROJ" "$@"; }
+  # The project gained real git after a shadow was created. The gate ignores the
+  # shadow from here on, but posttool_guard.sh still falls back to it — and a
+  # baseline frozen months ago reports every line of every file as "new", so each
+  # edit re-blocks on pre-existing code. Dead weight with teeth: drop it.
+  [ -d "$SHADOW" ] && rm -rf "$SHADOW" 2>/dev/null
 elif command -v git >/dev/null 2>&1; then
   IS_SHADOW=1
   if [ ! -d "$SHADOW" ]; then
@@ -54,12 +65,36 @@ else
   exit 0   # no git CLI at all → cannot compute a diff → fail safe, do nothing
 fi
 
-# advance_baseline: only meaningful for the shadow — snapshot current state as the
-# new baseline so a passed diff isn't re-reported and the scope stays tight.
+# advance_baseline: only meaningful for the shadow — snapshot the state we just
+# accepted as the new baseline so it isn't re-reported next turn.
+#
+# A STALE BASELINE IS THE SHADOW'S FAILURE MODE. A real git repo shrinks its own
+# diff because the user commits; nobody commits for the shadow. So every turn the
+# gate releases WITHOUT advancing leaves those files "changed" forever, the next
+# edit adds to them, and the scan set grows without bound until each turn is a
+# full-project rescan that times out. Hence: advance on every release path, not
+# just the clean one.
+#
+# When the scan set was truncated, fold in ONLY the files actually scanned — the
+# deferred ones must stay pending, never be silently accepted unverified.
 advance_baseline() {
   [ "$IS_SHADOW" = "1" ] || return 0
-  SG add -A >/dev/null 2>&1
+  if [ "$TRUNCATED" = "1" ]; then
+    printf '%s\n' "$CH" | while IFS= read -r f; do
+      [ -n "$f" ] && SG add -A -- "$f" >/dev/null 2>&1
+    done
+  else
+    SG add -A >/dev/null 2>&1
+  fi
   SG -c user.email=fcode@local -c user.name=fcode commit -qm pass --allow-empty >/dev/null 2>&1
+  # Each advance writes a whole-tree snapshot. Unpruned, the object store and the
+  # reflog grow forever and every later `git status` pays for it — the same slow
+  # rot, just one layer down. GC every 25th commit (cheap, amortised).
+  N=$(SG rev-list --count HEAD 2>/dev/null); case "$N" in ''|*[!0-9]*) N=0 ;; esac
+  if [ "$N" -gt 0 ] && [ $((N % 25)) -eq 0 ]; then
+    SG -c gc.reflogExpire=now -c gc.reflogExpireUnreachable=now \
+       gc --prune=now --quiet >/dev/null 2>&1
+  fi
 }
 
 # Names of changed code files (hidden excluded except .env*/.github, code extensions only).
@@ -69,13 +104,50 @@ list_changed() {
     | sed -e 's/^...//' -e 's/.* -> //' -e 's/^"//' -e 's/"$//'
 }
 
-CH=$(list_changed)
+FULL=$(list_changed)
 # No source-code change this turn → nothing to gate on.
-[ -z "$CH" ] && { rm -f "$A/.rescan-blocked" "$A/.rescan-blockcount" "$A/.rescan-samediff"; exit 0; }
+[ -z "$FULL" ] && { rm -f "$A/.rescan-blocked" "$A/.rescan-blockcount" \
+                          "$A/.rescan-samediff" "$A/.changed-files-deferred"; exit 0; }
 
-# Fingerprint the CONTENT of those files (not just their names) so re-editing the
-# same file after a clean pass still re-triggers the gate.
-CUR=$(cd "$PROJ" 2>/dev/null && list_changed | while IFS= read -r f; do
+# ── Runaway-diff cap ─────────────────────────────────────────────────────────
+# One turn's scan must have a bounded cost. Without this the shadow's scan set is
+# open-ended: a project that has drifted far from its baseline hands the LLM
+# rescan hundreds of files, which is slower than the 480s budget, so it times out,
+# blocks, and comes back even bigger next turn — a gate that never terminates.
+# Keep the most recently touched files (that is this turn's actual work) and defer
+# the rest. Deferred files are NOT dropped: advance_baseline only folds in what was
+# scanned, so the backlog drains one slice per turn until the diff is tight again.
+#
+# SHADOW ONLY — and that is not a shortcut. Draining depends on a baseline that can
+# advance, and advance_baseline is a no-op for a real repo (the gate must never
+# commit for the user). Capping there would not defer files, it would STARVE them:
+# the same newest slice wins every turn while the rest is never scanned at all. In
+# a real repo the diff is bounded by the user committing, and an oversized one is
+# already handled by the rescan timeout → fail-closed block → escape hatch.
+MAXF="${FCODE_MAX_DIFF_FILES:-40}"
+case "$MAXF" in ''|*[!0-9]*) MAXF=40 ;; esac
+# Probe GNU first: `stat -c` does not exist on BSD/macOS (clean failure), whereas
+# `stat -f` means "filesystem status" on GNU and would succeed with useless output.
+if stat -c %Y . >/dev/null 2>&1; then _mtime() { stat -c %Y "$1" 2>/dev/null; }
+else                                  _mtime() { stat -f %m "$1" 2>/dev/null; }; fi
+
+CH="$FULL"
+TRUNCATED=0
+rm -f "$A/.changed-files-deferred"
+TOTAL=$(printf '%s\n' "$FULL" | wc -l | tr -d ' ')
+if [ "$IS_SHADOW" = "1" ] && [ "$MAXF" -gt 0 ] && [ "$TOTAL" -gt "$MAXF" ]; then
+  TRUNCATED=1
+  CH=$(cd "$PROJ" 2>/dev/null && printf '%s\n' "$FULL" | while IFS= read -r f; do
+         printf '%s\t%s\n' "$(_mtime "$f" || echo 0)" "$f"
+       done | sort -rn | cut -f2- | head -n "$MAXF")
+  # Never truncate silently — a bounded scan that looks like a full one would read
+  # as "all clear" when most of the diff was never opened.
+  printf '%s\n' "$FULL" | grep -vxF "$CH" > "$A/.changed-files-deferred" 2>/dev/null
+fi
+
+# Fingerprint the CONTENT of every changed file (not just their names, and not just
+# the scanned slice) so ANY edit re-triggers the gate even while a backlog drains.
+CUR=$(cd "$PROJ" 2>/dev/null && printf '%s\n' "$FULL" | while IFS= read -r f; do
         if [ -f "$f" ]; then cksum "$f" 2>/dev/null; else echo "DEL $f"; fi
       done | cksum | awk '{print $1}')
 
@@ -84,14 +156,59 @@ CUR=$(cd "$PROJ" 2>/dev/null && list_changed | while IFS= read -r f; do
 # later trips the hard cap early on an unrelated diff.
 if [ "$CUR" = "$(cat "$A/.rescan-sig" 2>/dev/null)" ]; then
   rm -f "$A/.rescan-blocked" "$A/.rescan-blockcount" "$A/.rescan-samediff"
+  advance_baseline   # verified clean → bank it, or these files trail the diff forever
   exit 0
 fi
+
+# bank_escaped: an escape hatch releases the turn with findings still unresolved.
+# Those findings live ONLY in scan-issues.json — a gate-mode rescan never writes
+# .audit/findings/ — and the next scan wipes that file. Releasing without saving
+# them first silently destroys the very issues the gate blocked 3-5 turns over.
+# Merge them into escaped-issues.json (deduped) so /audit fix can still see them.
+bank_escaped() {
+  [ -s "$A/scan-issues.json" ] || return 0
+  python3 - "$A/scan-issues.json" "$A/escaped-issues.json" <<'BANK' 2>/dev/null
+import json, sys
+
+
+def issues(path):
+    try:
+        d = json.load(open(path))
+    except Exception:
+        return []
+    return d.get("issues", []) if isinstance(d, dict) else []
+
+
+def key(i):
+    return (str(i.get("file", "")), str(i.get("severity", "")).upper(),
+            str(i.get("description") or i.get("summary") or ""))
+
+
+new = issues(sys.argv[1])
+if not new:
+    sys.exit(0)
+kept = issues(sys.argv[2])
+seen = {key(i) for i in kept}
+for i in new:
+    if key(i) not in seen:
+        seen.add(key(i))
+        kept.append(i)
+json.dump({"issues": kept}, open(sys.argv[2], "w"), indent=2)
+BANK
+}
 
 # Hard cap: too many consecutive blocks → give up so we never trap the session.
 BC=$(cat "$A/.rescan-blockcount" 2>/dev/null); BC=${BC:-0}
 case "$BC" in ''|*[!0-9]*) BC=0 ;; esac
 if [ "$BC" -ge 5 ]; then
   rm -f "$A/.rescan-blocked" "$A/.rescan-blockcount" "$A/.rescan-samediff"
+  # Releasing means accepting this state — so bank it as the baseline too. Leaving
+  # it unbanked is what makes an escaped diff haunt every later turn: it is still
+  # "changed", it still gets rescanned, and it still blocks. BC>=5 is specifically
+  # the case where the model kept EDITING and kept failing, so an unbanked diff
+  # would also keep growing. Save the findings first — banking must not lose them.
+  bank_escaped
+  advance_baseline
   exit 0
 fi
 
@@ -103,6 +220,8 @@ SAME=$(cat "$A/.rescan-samediff" 2>/dev/null); SAME=${SAME:-0}
 case "$SAME" in ''|*[!0-9]*) SAME=0 ;; esac
 if [ "$CUR" = "$(cat "$A/.rescan-blocked" 2>/dev/null)" ] && [ "$SAME" -ge 3 ]; then
   rm -f "$A/.rescan-blocked" "$A/.rescan-blockcount" "$A/.rescan-samediff"
+  bank_escaped
+  advance_baseline   # same reasoning as the hard cap above
   exit 0
 fi
 
@@ -162,7 +281,7 @@ if ! command -v claude >/dev/null 2>&1; then
 fi
 
 printf '{"issues":[]}' > "$A/scan-issues.json"   # clear stale verdict before scanning
-list_changed > "$A/.changed-files" 2>/dev/null   # authoritative diff list for the rescan (git-free)
+printf '%s\n' "$CH" > "$A/.changed-files" 2>/dev/null   # authoritative diff list for the rescan (git-free)
 
 # FCODE_RESCAN_MODEL — the scan model is the single biggest lever on how long the
 # main session sits blocked. Unset → inherit the session default (most thorough).
@@ -227,7 +346,10 @@ if [ -n "$VERDICT" ]; then
 fi
 
 # Clean → record the pass, advance the shadow baseline, clear block state, allow.
-echo "$CUR" > "$A/.rescan-sig"
+# The sig short-circuits a future turn on this exact fingerprint — only honest when
+# the WHOLE diff was scanned. With a deferred backlog, drop it so the next turn
+# really does come back and scan the next slice.
+if [ "$TRUNCATED" = "1" ]; then rm -f "$A/.rescan-sig"; else echo "$CUR" > "$A/.rescan-sig"; fi
 advance_baseline
 rm -f "$A/.rescan-blocked" "$A/.rescan-blockcount" "$A/.rescan-samediff"
 exit 0

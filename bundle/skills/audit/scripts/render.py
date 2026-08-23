@@ -741,6 +741,8 @@ This folder holds **runtime state only**: JSON state files written by the audit 
 | `verify-cmd` | bootstrap (auto) | Project's own pass/fail check the Stop gate runs — edit or delete freely |
 | `lint-cmd` | bootstrap (auto) | Project's linters folded into findings — edit or delete freely |
 | `.shadow/` | Stop gate | Private git baseline used only when the project itself has no git |
+| `.changed-files-deferred` | Stop gate | Files a runaway diff pushed out of this turn's scan — still unverified, picked up on later turns |
+| `escaped-issues.json` | Stop gate | Findings an escape hatch released unresolved; `/audit fix` folds them back into `findings/` and deletes this |
 
 ## Item statuses (used in `findings/<category>.md`)
 

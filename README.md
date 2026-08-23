@@ -203,7 +203,15 @@ them across five turns costs five.
 
 ### Projects without git
 
-The gate needs a baseline to diff "what changed this turn". If the project **is** a git repo it diffs against `HEAD`. If it is **not** under git, bootstrap creates a **private shadow repo** at `.audit/.shadow` (via the installed `git` CLI) — it never puts a `.git` in your project, never touches any history, and excludes `node_modules/`, `.venv/`, etc. The gate diffs against that shadow and advances its baseline on each clean pass. Only if the `git` CLI itself is missing does the Stop gate fall back to doing nothing (fail-safe); `/audit all` and the per-edit `PostToolUse` grep still work regardless.
+The gate needs a baseline to diff "what changed this turn". If the project **is** a git repo it diffs against `HEAD`. If it is **not** under git, bootstrap creates a **private shadow repo** at `.audit/.shadow` (via the installed `git` CLI) — it never puts a `.git` in your project, never touches any history, and excludes `node_modules/`, `.venv/`, etc. The gate diffs against that shadow. Only if the `git` CLI itself is missing does the Stop gate fall back to doing nothing (fail-safe); `/audit all` and the per-edit `PostToolUse` grep still work regardless.
+
+**Keeping the shadow from rotting.** A real repo shrinks its own diff because you commit; nobody commits for the shadow, so a baseline that stops advancing makes every file it ever saw stay "changed" — the scan set grows each turn, gets slower, times out, and never converges. Three things prevent that:
+
+- The baseline advances on **every** turn the gate releases — a clean pass, and also the escape hatches (5 consecutive blocks while the model keeps editing, or 3 blocks on an unchanged diff). Releasing means accepting the state, so the findings are saved first: an escape writes them to `.audit/escaped-issues.json`, which `/audit fix` folds back into `findings/`. Without that they would be lost outright — a gate-mode rescan only writes `scan-issues.json`, and the next scan wipes it.
+- One turn scans at most `FCODE_MAX_DIFF_FILES` files (default **40**), most-recently-modified first. Shadow projects only — a real repo has no advanceable baseline, so a cap there would starve the rest of the diff instead of deferring it. The remainder is parked in `.audit/.changed-files-deferred` — deferred, never silently accepted: the baseline only advances over what was actually scanned, so a large backlog drains a slice per turn until the diff is tight again.
+- The shadow prunes itself (`git gc` every 25th advance), and is deleted outright once the project gains real git.
+
+Deleting `.audit/.shadow` is always safe — the next turn re-baselines from the current tree.
 
 Open a Go/Rust/Java/anything project that has no `.audit/` — every audit hook stays silent.
 
