@@ -38,7 +38,7 @@ Before touching code, note for the affected file(s):
 - Do NOT refactor, rename, or improve surrounding code
 - If you spot another problem → add to the relevant `.audit/findings/<category>.md` and address in the next run
 - Max 50 lines changed across max 2 files
-- **Migration exception** — when the fix changes schema or data shape, the new migration/seed *file* does not count toward the 2-file / 50-line cap (it must ship with the code change). Read `references/migrations.md` first. Create the file only; **never run it** against a real DB. If the fix cannot be done safely without live schema state, mark it `[?]` and stop.
+- **Migration exception** — when the fix changes schema or data shape, the new migration/seed *file* does not count toward the 2-file / 50-line cap (it must ship with the code change). Read `references/migrations.md` first. Create the file only; **never run it** against a real DB. Here (a human is present) any migration the fix needs may be written; unattended `/audit-fix-all` is limited to plain additive ones. If the fix cannot be done safely without live schema state, mark it `[?]` and stop.
 
 ## Hooks (automatic)
 

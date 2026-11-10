@@ -78,7 +78,7 @@ Run this in addition to STEP 2 when adding a new feature or making a significant
 - [!] Existing API contracts unchanged — or versioned if breaking
 - [!] Existing tests still pass — none broken by the change
 - [!] No existing functionality silently removed or altered
-- [!] If DB schema changed → migration is reversible, tested on staging first
+- [!] If DB schema changed → migration has a way back (`down`/reverse) or is explicitly marked irreversible; testing it on staging first is advisory (the rescan cannot verify it) — details in `skills/audit/references/migrations.md`
 
 **Integration check — does it connect correctly?**
 - [!] New code integrates with existing error handling pattern
