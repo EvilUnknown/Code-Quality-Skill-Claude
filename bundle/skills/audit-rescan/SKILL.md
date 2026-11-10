@@ -199,12 +199,12 @@ fi
 
 ## Report
 
-**Gate run** (`FCODE_RESCAN_RUNNING` set): do step 1 and **stop there** — no
+**Gate run** (`FCODE_RESCAN_RUNNING` set): do step 1 — **always**, also when nothing was found (then write `{"issues":[],"complete":true}`) — and **stop there** — no
 `open-issues.json`, no render, no report, no verdict line. Write the file, end the turn.
 
 If new issues found:
 
-1. Write `.audit/scan-issues.json` (same format as `~/.claude/skills/audit/references/scan-flow.md`).
+1. Write `.audit/scan-issues.json` (same format as `~/.claude/skills/audit/references/scan-flow.md`, plus a top-level `"complete": true` once the whole sweep is done).
    Use that schema's key names exactly — `severity`, `category`, `file`, `description`,
    `why`, `fix`. The gate prints `description` in its block message; invent a different
    key and the main session gets a finding with no explanation and cannot fix it.
@@ -244,6 +244,7 @@ You do **not** write any signature or marker file. The `Stop` hook (`stop_gate.s
 So the ONE thing that matters for the gate is that **`.audit/scan-issues.json` accurately reflects ALL current findings** (every severity, not just the top two):
 
 - Found issues → write them all to `.audit/scan-issues.json` with correct `severity` (as the Report step specifies). Still write `open-issues.json` too (CRITICAL+HIGH) for the human report.
-- Clean diff → leave `scan-issues.json` empty: `{"issues":[]}` (the hook pre-clears it, so writing nothing new is fine).
+- Clean diff → still **write the file**: `{"issues":[],"complete":true}`. The hook pre-clears it with `"complete":false`, and an empty verdict that was never stamped `"complete":true` is treated as **not verified** (the gate retries, then blocks) — so "I found nothing" must be an explicit write, not an untouched file.
+- Whenever you write the file, set `"complete": true` as the last step, with or without issues: `{"issues":[…],"complete":true}`.
 
 Do NOT write any `.rescan-*` marker yourself — the hook manages `.rescan-sig`, `.rescan-blocked`, `.rescan-blockcount`, and `.rescan-samediff`. Your job ends at an accurate `scan-issues.json` + `open-issues.json` + `report.md`.

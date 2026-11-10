@@ -274,7 +274,12 @@ try:
     d = json.load(open(sys.argv[1]))
 except Exception:
     sys.exit(1)
-sys.exit(0 if isinstance(d, dict) and isinstance(d.get("issues"), list) else 1)
+if not (isinstance(d, dict) and isinstance(d.get("issues"), list)):
+    sys.exit(1)
+# An EMPTY verdict only counts once the rescan stamped "complete": true. The file is
+# pre-cleared with complete:false, so an untouched file (model forgot to write, or its
+# write was lost) is "not verified", never "clean". Non-empty issues stand on their own.
+sys.exit(0 if d["issues"] or d.get("complete") is True else 1)
 OK
 }
 
@@ -367,7 +372,7 @@ MODEL_OPT=""
 
 # run_rescan <timeout> — one headless rescan; returns its exit code.
 run_rescan() {
-  printf '{"issues":[]}' > "$A/scan-issues.json"   # clear stale verdict before scanning
+  printf '{"issues":[],"complete":false}' > "$A/scan-issues.json"   # clear stale verdict; the rescan must stamp complete:true
   printf '%s\n' "$CH" > "$A/.changed-files" 2>/dev/null   # authoritative diff list (git-free)
   local rc=0
   # shellcheck disable=SC2086
@@ -411,13 +416,16 @@ try:
     d = json.load(open(sys.argv[1]))
 except Exception:
     d = None
-# An unreadable verdict is NOT a clean verdict. The file is pre-cleared to
-# {"issues":[]} before the scan, so garbage here means the rescan exited 0
-# without leaving anything we can trust — the diff was never verified. Same
-# reasoning as the crash/timeout path above: fail CLOSED, not open.
-if not isinstance(d, dict) or not isinstance(d.get("issues"), list):
+# An unreadable or unstamped-empty verdict is NOT a clean verdict. The file is
+# pre-cleared to {"issues":[],"complete":false} before the scan, so garbage — or an
+# empty list still missing "complete": true — means the rescan exited 0 without
+# leaving anything we can trust (it never wrote, or the write was lost): the diff was
+# never verified. Same reasoning as the crash/timeout path above: fail CLOSED.
+if (not isinstance(d, dict) or not isinstance(d.get("issues"), list)
+        or (not d["issues"] and d.get("complete") is not True)):
     print(json.dumps({"decision": "block", "reason":
-          "[fcode] audit-rescan finished but .audit/scan-issues.json is unreadable, "
+          "[fcode] audit-rescan finished but .audit/scan-issues.json is unreadable or "
+          "was never marked complete, "
           "so this change has NOT been verified. Run /audit-rescan manually, fix any "
           "issues, then finish."}))
     sys.exit(0)
