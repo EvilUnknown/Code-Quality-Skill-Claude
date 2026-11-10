@@ -33,7 +33,7 @@ No match → skip this file entirely.
 
 ## Checks — only on what the diff adds or changes
 
-Severity is fixed per check; do not re-grade. (MEDIUM does not block the Stop gate by default — it is saved to `escaped-issues.json` — but it is still a finding.)
+**Output contract — follow exactly.** Use the severity written in the table for the check that matched; never re-grade it. Use **`category: "logic"`** for the schema and data checks and **`category: "staging"`** for the deploy-safety checks — no other category name (there is no `migrations` category; an invented one is dropped by the gate's reports). Put the check name in `description`. (MEDIUM does not block the Stop gate by default — it is saved to `escaped-issues.json` — but it is still a finding.)
 
 ### 1. Schema migration
 
