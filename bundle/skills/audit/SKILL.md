@@ -115,6 +115,7 @@ For every category scan, also apply the 5-Angle review per file — see `referen
     ├── status-flow.md          ← /audit status
     ├── perspective.md          ← 5-Angle review
     ├── checkpoint.md           ← /audit-fix-all iteration gate (gate.json schema + flow)
+    ├── migrations.md           ← schema/data/deploy-safety checks, loaded only when a diff touches schema
     └── <category>.md           ← 11 category-specific rule files
 ```
 

@@ -193,6 +193,10 @@ unchanged, so nothing is judged less carefully — there are simply fewer round-
 | `FCODE_RESCAN_TIMEOUT` | 480 | ⚠️ a **ceiling, not a speed dial** — the gate fails CLOSED, so lowering it turns a slow scan into a *blocked turn*, not a fast one |
 | `FCODE_VERIFY_TIMEOUT` | 300 | same caveat |
 
+**Measure before tuning.** Every gate outcome appends `epoch|outcome|files|secs` to `.audit/gate.log` (`clean`, `cached-clean`, `block-findings`, `block-verify`, `block-rescan-crash`, `block-no-cli`, `escape-hardcap`, `escape-samediff`; last 500 lines). Count the blocks and the seconds there to see whether the stalls come from slow scans, repeated findings or crashes.
+
+**Migrations.** When a diff touches a schema source, seed data or a data shape, the rescan reads `references/migrations.md` (schema / data / deploy-safety checks). It only applies the parity rule — a project with no migrations is never told to add them — and the skill never runs a migration or touches a database; unattended `/audit-fix-all` only writes plain additive migration files and marks everything else `⚠️ [?]`.
+
 ⛔ `FCODE_VERIFY_TIMEOUT` + `FCODE_RESCAN_TIMEOUT` must stay under the Stop hook's own
 timeout in `settings.json` (900s). Raise them past it and the hook is SIGKILLed mid-run
 before it can emit a block — the gate then fails **open**.

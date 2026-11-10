@@ -124,7 +124,7 @@ This is the flip side of the Bug rule: never demand something the project lacks,
 - Project has a custom `AppException` / error class → new error paths must use it (not raw `throw` / `new Error`).
 - Project has structured logging → new external calls / state changes must log the same way.
 - Project validates input (DTO / schema) on endpoints → new endpoints must validate too.
-- Project uses migrations for schema changes → a new schema change with no migration → finding.
+- Project uses migrations for schema changes → a new schema change with no migration → finding. When the diff touches a schema source, seed data or a data shape, read `~/.claude/skills/audit/references/migrations.md` (trigger table, schema/data/deploy-safety checks, and the never-run-a-migration rule). Skip it when no trigger matches.
 - Project keeps `.env.example` → a new env var must be added there.
 
 **Rule of thumb:** if the project already does X for code like this, code touched in this diff must also do X. If the project does not do X **at all**, do not require it (that would be *extend*, forbidden by the Bug rule).

@@ -20,6 +20,8 @@
 #                       because the next scan wipes scan-issues.json
 #   .changed-files-deferred  files a runaway diff pushed out of THIS turn's scan
 #                       (they stay unverified and get picked up on later turns)
+#   gate.log            one line per gate outcome (epoch|outcome|files|secs) — measure
+#                       how often and how long the gate blocks before tuning it
 #   .shadow             private git repo used as the diff baseline when the project
 #                       itself is NOT under git (never touches the user's history)
 #
@@ -64,6 +66,15 @@ elif command -v git >/dev/null 2>&1; then
 else
   exit 0   # no git CLI at all → cannot compute a diff → fail safe, do nothing
 fi
+
+# glog <outcome> — append one line to .audit/gate.log (kept to the last 500).
+GATE_T0=$(date +%s)
+glog() {
+  echo "$(date +%s)|$1|${TOTAL:-0}|$(( $(date +%s) - GATE_T0 ))" >> "$A/gate.log" 2>/dev/null
+  if [ "$(wc -l < "$A/gate.log" 2>/dev/null | tr -d ' ')" -gt 500 ] 2>/dev/null; then
+    tail -n 500 "$A/gate.log" > "$A/gate.log.tmp" 2>/dev/null && mv "$A/gate.log.tmp" "$A/gate.log"
+  fi
+}
 
 # advance_baseline: only meaningful for the shadow — snapshot the state we just
 # accepted as the new baseline so it isn't re-reported next turn.
@@ -156,6 +167,7 @@ CUR=$(cd "$PROJ" 2>/dev/null && printf '%s\n' "$FULL" | while IFS= read -r f; do
 # later trips the hard cap early on an unrelated diff.
 if [ "$CUR" = "$(cat "$A/.rescan-sig" 2>/dev/null)" ]; then
   rm -f "$A/.rescan-blocked" "$A/.rescan-blockcount" "$A/.rescan-samediff"
+  glog cached-clean
   advance_baseline   # verified clean → bank it, or these files trail the diff forever
   exit 0
 fi
@@ -208,6 +220,7 @@ if [ "$BC" -ge 5 ]; then
   # the case where the model kept EDITING and kept failing, so an unbanked diff
   # would also keep growing. Save the findings first — banking must not lose them.
   bank_escaped
+  glog escape-hardcap
   advance_baseline
   exit 0
 fi
@@ -221,12 +234,14 @@ case "$SAME" in ''|*[!0-9]*) SAME=0 ;; esac
 if [ "$CUR" = "$(cat "$A/.rescan-blocked" 2>/dev/null)" ] && [ "$SAME" -ge 3 ]; then
   rm -f "$A/.rescan-blocked" "$A/.rescan-blockcount" "$A/.rescan-samediff"
   bank_escaped
+  glog escape-samediff
   advance_baseline   # same reasoning as the hard cap above
   exit 0
 fi
 
 # record_block: remember this diff was blocked; count consecutive same-diff blocks.
 record_block() {
+  glog "block-${1:-findings}"
   if [ "$CUR" = "$(cat "$A/.rescan-blocked" 2>/dev/null)" ]; then
     echo $((SAME + 1)) > "$A/.rescan-samediff"
   else
@@ -265,7 +280,7 @@ if [ -s "$A/verify-cmd" ]; then
   VOUT=$( (cd "$PROJ" && timed "${FCODE_VERIFY_TIMEOUT:-300}" bash "$A/verify-cmd") 2>&1 )
   VRC=$?
   if [ "$VRC" -ne 0 ]; then
-    record_block
+    record_block verify
     printf '%s' "$VOUT" | tail -c 1200 | VRC="$VRC" python3 -c 'import json,os,sys; tail=sys.stdin.buffer.read().decode("utf-8","replace"); print(json.dumps({"decision":"block","reason":"[fcode] .audit/verify-cmd failed (exit "+os.environ["VRC"]+") - the project typecheck/tests reject this change (this catches breakage beyond the diff, at any depth). FIX the failures, then finish. Output tail:\n"+tail}))'
     exit 0
   fi
@@ -275,7 +290,7 @@ fi
 if ! command -v claude >/dev/null 2>&1; then
   # record_block first — otherwise the escape counters never advance and a host
   # with no claude on PATH would trap the turn forever with no way to release.
-  record_block
+  record_block no-cli
   printf '{"decision":"block","reason":"[fcode] You changed code but /audit-rescan has not run and the claude CLI is unavailable. Run /audit-rescan manually, fix any CRITICAL/HIGH issues, then finish."}'
   exit 0
 fi
@@ -300,7 +315,7 @@ rm -f "$A/.changed-files"                          # consumed — never leave it
 # is still the pre-cleared empty file, so reading it would wrongly PASS. Block
 # instead — the diff was never actually verified.
 if [ "$RRC" -ne 0 ]; then
-  record_block
+  record_block rescan-crash
   printf '{"decision":"block","reason":"[fcode] audit-rescan did not complete (exit '"$RRC"' — crash or timeout), so this change has NOT been verified. Run /audit-rescan manually, fix any issues, then finish."}'
   exit 0
 fi
@@ -359,6 +374,7 @@ fi
 # the WHOLE diff was scanned. With a deferred backlog, drop it so the next turn
 # really does come back and scan the next slice.
 if [ "$TRUNCATED" = "1" ]; then rm -f "$A/.rescan-sig"; else echo "$CUR" > "$A/.rescan-sig"; fi
+glog clean
 advance_baseline
 rm -f "$A/.rescan-blocked" "$A/.rescan-blockcount" "$A/.rescan-samediff"
 exit 0
