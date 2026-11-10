@@ -38,12 +38,13 @@ Before touching code, note for the affected file(s):
 - Do NOT refactor, rename, or improve surrounding code
 - If you spot another problem → add to the relevant `.audit/findings/<category>.md` and address in the next run
 - Max 50 lines changed across max 2 files
+- **No AI attribution** in anything you write for the fix — no `Co-Authored-By`, "Generated with …", or model/AI name in commits, PRs, comments or reports (see RULES-CODE-QUALITY.md → NO AI ATTRIBUTION)
 - **Migration exception** — when the fix changes schema or data shape, the new migration/seed *file* does not count toward the 2-file / 50-line cap (it must ship with the code change). Read `references/migrations.md` first. Create the file only; **never run it** against a real DB. Here (a human is present) any migration the fix needs may be written; unattended `/audit-fix-all` is limited to plain additive ones. If the fix cannot be done safely without live schema state, mark it `[?]` and stop.
 
 ## Hooks (automatic)
 
 - **Per-edit gate** — the `PostToolUse` hook greps each Write/Edit for high-confidence mechanical violations (hardcoded secrets, debug/dump statements, weak md5/sha1) and blocks on a hit.
-- **End-of-turn gate** — the `Stop` hook runs `.audit/verify-cmd` (if declared) + `/audit-rescan` over the diff and blocks the turn while any CRITICAL/HIGH/MEDIUM finding is unresolved.
+- **End-of-turn gate** — the `Stop` hook runs `.audit/verify-cmd` (if declared) + `/audit-rescan` over the diff and blocks the turn while any CRITICAL/HIGH finding is unresolved (MEDIUM too with `FCODE_BLOCK_MEDIUM=1`).
 
 If a hook blocks → fix immediately, then continue.
 

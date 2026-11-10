@@ -118,6 +118,7 @@ Then skip to next item.
 - Do NOT add validation, error handling, or features beyond the specific fix
 - If you notice another problem → add it to the relevant `.audit/findings/<category>.md`, do NOT fix it now
 - Max `MAX_LINES_PER_FIX` lines changed per file
+- **No AI attribution** — never add `Co-Authored-By`, "Generated with …" or any Claude/AI-model credit to commits, PRs, comments or reports (RULES-CODE-QUALITY.md → NO AI ATTRIBUTION)
 - **Migrations (unattended = stricter):** never run a migration or touch a database. If an item needs a migration file, create it only when the change is a plain additive one (new nullable column/table/index); anything else — rename, drop, type change, `NOT NULL`/`UNIQUE` on existing rows, backfill — is marked `⚠️ [?]` with the "Uncertain" emit below and skipped. See `references/migrations.md`. The migration file does not count toward the file/line cap.
 
 ### STEP 4 — Regression check
