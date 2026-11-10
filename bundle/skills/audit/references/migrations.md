@@ -8,7 +8,7 @@ Migrations are a **parity** convention, not a feature to propose (Bug rule in `S
 
 | Project state | Verdict |
 |---|---|
-| Project already has a migration tool/dir (see table) and the diff changes schema without one | 🟠 finding — missing migration |
+| Project already has a migration tool/dir (see table) and the diff changes schema without one | 🟡 HIGH finding — missing migration |
 | Project has NO migration tool/dir at all | ✅ NOT a finding — introducing migrations is *extend* |
 | A migration in the diff is itself broken (checks below) | ✅ finding — existing artifact is wrong |
 

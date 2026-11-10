@@ -111,7 +111,7 @@ All hooks installed by FCode are **gated by `<project>/.audit/` existence**. In 
 |---|---|---|
 | `SessionStart` | project has `RULES-CODE-QUALITY.md` OR `.audit/` | auto-loads `RULES-CODE-QUALITY.md` + `.audit/README.md` + all findings into context (`RULES-examples.md` stays on-demand) (startup / `-c` / `--resume` / `/clear` / compact) |
 | `PostToolUse` (fast gate) | project has `.audit/` | deterministic shell check; **blocks** on hardcoded secrets / debug statements / weak md5·sha1 on the edited file |
-| `Stop` (rescan gate) | project has `.audit/` AND source code changed this turn | first runs `.audit/verify-cmd` if the project declares one (its own typecheck/tests — deterministic, catches 2+ hop breakage; failure blocks before any LLM call), then `/audit-rescan` (11 categories + 5 angles) over the diff **plus directly related files** (imports / importers, 1-hop), and **blocks the turn from ending while any CRITICAL/HIGH/MEDIUM finding is unresolved** — new code must PASS clean, not just get scanned; recursion-guarded, escapes after repeated no-progress blocks |
+| `Stop` (rescan gate) | project has `.audit/` AND source code changed this turn | first runs `.audit/verify-cmd` if the project declares one (its own typecheck/tests — deterministic, catches 2+ hop breakage; failure blocks before any LLM call), then `/audit-rescan` (11 categories + 5 angles) over the diff **plus directly related files** (imports / importers, 1-hop), and **blocks the turn from ending while any CRITICAL/HIGH finding is unresolved** (MEDIUM too with `FCODE_BLOCK_MEDIUM=1`; otherwise MEDIUM is banked to `escaped-issues.json`) — new code must PASS clean, not just get scanned; recursion-guarded, escapes after repeated no-progress blocks |
 
 ### Optional per-project deterministic verify — `.audit/verify-cmd`
 
@@ -192,6 +192,10 @@ unchanged, so nothing is judged less carefully — there are simply fewer round-
 | `FCODE_RESCAN_MODEL` | unset → session model | `sonnet` / `haiku` for a faster, shallower scan |
 | `FCODE_RESCAN_TIMEOUT` | 480 | ⚠️ a **ceiling, not a speed dial** — the gate fails CLOSED, so lowering it turns a slow scan into a *blocked turn*, not a fast one |
 | `FCODE_VERIFY_TIMEOUT` | 300 | same caveat |
+| `FCODE_BLOCK_MEDIUM` | unset | `1` → MEDIUM also blocks. Default: only CRITICAL/HIGH block; MEDIUM is saved to `.audit/escaped-issues.json` and picked up by `/audit fix` |
+| `FCODE_HOOK_TIMEOUT` | 900 | must equal the Stop hook timeout in `settings.json`. A failed rescan (crash / timeout / unreadable verdict) is retried **once**, clamped to what is left of this budget (skipped under 120s) — never past it, which would fail open |
+
+**Block counter and follow-up rescans.** Every block message ends with `block N/5 …` (and the unchanged-diff counter `n/3`) so the model knows how close the gate is to releasing. From the second block on, the rescan runs in *follow-up mode*: it re-checks the previous findings and sweeps only the files edited since (`.audit/.prev-issues.json`, `.followup-files`), instead of re-reviewing code it already cleared.
 
 **Measure before tuning.** Every gate outcome appends `epoch|outcome|files|secs` to `.audit/gate.log` (`clean`, `cached-clean`, `block-findings`, `block-verify`, `block-rescan-crash`, `block-no-cli`, `escape-hardcap`, `escape-samediff`; last 500 lines). Count the blocks and the seconds there to see whether the stalls come from slow scans, repeated findings or crashes.
 

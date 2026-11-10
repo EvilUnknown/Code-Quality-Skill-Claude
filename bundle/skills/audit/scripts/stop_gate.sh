@@ -3,7 +3,7 @@
 #
 # When source code changed this turn, runs .audit/verify-cmd (pass/fail gate) then
 # /audit-rescan over the diff, and BLOCKS the turn from ending while any unresolved
-# CRITICAL/HIGH/MEDIUM finding remains — so new code must actually comply with
+# CRITICAL/HIGH finding remains (MEDIUM too with FCODE_BLOCK_MEDIUM=1) — so new code must actually comply with
 # RULES-CODE-QUALITY.md before the turn can finish, not merely be scanned.
 #
 # Only source-code changes count (code extensions, hidden paths excluded except
@@ -20,16 +20,24 @@
 #                       because the next scan wipes scan-issues.json
 #   .changed-files-deferred  files a runaway diff pushed out of THIS turn's scan
 #                       (they stay unverified and get picked up on later turns)
+#   .prev-issues.json   the findings of the last BLOCK, handed to the next rescan as a
+#   .rescan-filesums    follow-up (re-check those + sweep only files edited since)
+#   .followup-files     files changed since the last block (written per rescan, then removed)
 #   gate.log            one line per gate outcome (epoch|outcome|files|secs) — measure
 #                       how often and how long the gate blocks before tuning it
 #   .shadow             private git repo used as the diff baseline when the project
 #                       itself is NOT under git (never touches the user's history)
 #
 # Env: FCODE_MAX_DIFF_FILES (default 40) — max files handed to one rescan.
+#      FCODE_BLOCK_MEDIUM=1 — also block on MEDIUM (default: only CRITICAL/HIGH block;
+#        MEDIUM is banked into escaped-issues.json for /audit fix).
+#      FCODE_HOOK_TIMEOUT (default 900) — must equal the Stop hook timeout in
+#        settings.json; a failed rescan is retried once only if this budget has room.
 #
 # The Stop hook already short-circuits when FCODE_RESCAN_RUNNING is set, so the
 # headless rescan sub-instance never re-enters this script.
 set -u
+GATE_T0=$(date +%s)   # hook start — the retry budget below is measured from here
 
 PROJ="${CLAUDE_PROJECT_DIR:-$PWD}"
 A="$PROJ/.audit"
@@ -68,12 +76,29 @@ else
 fi
 
 # glog <outcome> — append one line to .audit/gate.log (kept to the last 500).
-GATE_T0=$(date +%s)
 glog() {
   echo "$(date +%s)|$1|${TOTAL:-0}|$(( $(date +%s) - GATE_T0 ))" >> "$A/gate.log" 2>/dev/null
   if [ "$(wc -l < "$A/gate.log" 2>/dev/null | tr -d ' ')" -gt 500 ] 2>/dev/null; then
     tail -n 500 "$A/gate.log" > "$A/gate.log.tmp" 2>/dev/null && mv "$A/gate.log.tmp" "$A/gate.log"
   fi
+}
+
+# clear_block_state: forget everything about previous blocks (clean / escape / no diff).
+clear_block_state() {
+  rm -f "$A/.rescan-blocked" "$A/.rescan-blockcount" "$A/.rescan-samediff" \
+        "$A/.prev-issues.json" "$A/.rescan-filesums" "$A/.followup-files"
+}
+
+# emit_block: read a block-decision JSON on stdin, append "block N/5" so the model can
+# see how close the gate is to releasing, print it. Falls back to the raw JSON.
+emit_block() {
+  local raw n sd
+  raw=$(cat)
+  n=$(cat "$A/.rescan-blockcount" 2>/dev/null); n=${n:-0}
+  sd=$(cat "$A/.rescan-samediff" 2>/dev/null); sd=${sd:-0}
+  printf '%s' "$raw" | NOTE=" [fcode gate: block ${n}/5 this session — it releases after 5 blocks, or after 3 blocks on an unchanged diff (now ${sd}/3). Fix the issues; do not stop early.]" \
+    python3 -c 'import json,os,sys; d=json.load(sys.stdin); d["reason"]=d.get("reason","")+os.environ.get("NOTE",""); print(json.dumps(d))' 2>/dev/null \
+    || printf '%s' "$raw"
 }
 
 # advance_baseline: only meaningful for the shadow — snapshot the state we just
@@ -117,8 +142,7 @@ list_changed() {
 
 FULL=$(list_changed)
 # No source-code change this turn → nothing to gate on.
-[ -z "$FULL" ] && { rm -f "$A/.rescan-blocked" "$A/.rescan-blockcount" \
-                          "$A/.rescan-samediff" "$A/.changed-files-deferred"; exit 0; }
+[ -z "$FULL" ] && { clear_block_state; rm -f "$A/.changed-files-deferred"; exit 0; }
 
 # ── Runaway-diff cap ─────────────────────────────────────────────────────────
 # One turn's scan must have a bounded cost. Without this the shadow's scan set is
@@ -166,7 +190,7 @@ CUR=$(cd "$PROJ" 2>/dev/null && printf '%s\n' "$FULL" | while IFS= read -r f; do
 # well: reverting back to a known-clean diff must not leave a block counter that
 # later trips the hard cap early on an unrelated diff.
 if [ "$CUR" = "$(cat "$A/.rescan-sig" 2>/dev/null)" ]; then
-  rm -f "$A/.rescan-blocked" "$A/.rescan-blockcount" "$A/.rescan-samediff"
+  clear_block_state
   glog cached-clean
   advance_baseline   # verified clean → bank it, or these files trail the diff forever
   exit 0
@@ -179,7 +203,7 @@ fi
 # Merge them into escaped-issues.json (deduped) so /audit fix can still see them.
 bank_escaped() {
   [ -s "$A/scan-issues.json" ] || return 0
-  python3 - "$A/scan-issues.json" "$A/escaped-issues.json" <<'BANK' 2>/dev/null
+  python3 - "$A/scan-issues.json" "$A/escaped-issues.json" "${BANK_SEV:-}" <<'BANK' 2>/dev/null
 import json, sys
 
 
@@ -197,6 +221,9 @@ def key(i):
 
 
 new = issues(sys.argv[1])
+if len(sys.argv) > 3 and sys.argv[3]:
+    want = set(sys.argv[3].split(","))
+    new = [i for i in new if str(i.get("severity", "")).upper() in want]
 if not new:
     sys.exit(0)
 kept = issues(sys.argv[2])
@@ -213,7 +240,7 @@ BANK
 BC=$(cat "$A/.rescan-blockcount" 2>/dev/null); BC=${BC:-0}
 case "$BC" in ''|*[!0-9]*) BC=0 ;; esac
 if [ "$BC" -ge 5 ]; then
-  rm -f "$A/.rescan-blocked" "$A/.rescan-blockcount" "$A/.rescan-samediff"
+  clear_block_state
   # Releasing means accepting this state — so bank it as the baseline too. Leaving
   # it unbanked is what makes an escaped diff haunt every later turn: it is still
   # "changed", it still gets rescanned, and it still blocks. BC>=5 is specifically
@@ -232,12 +259,24 @@ fi
 SAME=$(cat "$A/.rescan-samediff" 2>/dev/null); SAME=${SAME:-0}
 case "$SAME" in ''|*[!0-9]*) SAME=0 ;; esac
 if [ "$CUR" = "$(cat "$A/.rescan-blocked" 2>/dev/null)" ] && [ "$SAME" -ge 3 ]; then
-  rm -f "$A/.rescan-blocked" "$A/.rescan-blockcount" "$A/.rescan-samediff"
+  clear_block_state
   bank_escaped
   glog escape-samediff
   advance_baseline   # same reasoning as the hard cap above
   exit 0
 fi
+
+# scan_ok <file> — 0 only if it parses as {"issues":[...]}.
+scan_ok() {
+  python3 - "$1" <<'OK' 2>/dev/null
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+except Exception:
+    sys.exit(1)
+sys.exit(0 if isinstance(d, dict) and isinstance(d.get("issues"), list) else 1)
+OK
+}
 
 # record_block: remember this diff was blocked; count consecutive same-diff blocks.
 record_block() {
@@ -249,6 +288,14 @@ record_block() {
   fi
   echo "$CUR" > "$A/.rescan-blocked"
   echo $((BC + 1)) > "$A/.rescan-blockcount"
+  # Findings block: remember the verdict and a checksum per file, so the NEXT rescan
+  # can re-check these issues and sweep only what the model edited in response.
+  if [ "${1:-findings}" = "findings" ] && scan_ok "$A/scan-issues.json"; then
+    cp "$A/scan-issues.json" "$A/.prev-issues.json" 2>/dev/null
+    ( cd "$PROJ" 2>/dev/null && printf '%s\n' "$FULL" | while IFS= read -r f; do
+        [ -f "$f" ] && printf '%s\t%s\n' "$(cksum < "$f" | awk '{print $1}')" "$f"
+      done ) > "$A/.rescan-filesums" 2>/dev/null
+  fi
 }
 
 # timed <seconds> <cmd...> — run with a wall-clock timeout when perl is available
@@ -281,7 +328,7 @@ if [ -s "$A/verify-cmd" ]; then
   VRC=$?
   if [ "$VRC" -ne 0 ]; then
     record_block verify
-    printf '%s' "$VOUT" | tail -c 1200 | VRC="$VRC" python3 -c 'import json,os,sys; tail=sys.stdin.buffer.read().decode("utf-8","replace"); print(json.dumps({"decision":"block","reason":"[fcode] .audit/verify-cmd failed (exit "+os.environ["VRC"]+") - the project typecheck/tests reject this change (this catches breakage beyond the diff, at any depth). FIX the failures, then finish. Output tail:\n"+tail}))'
+    printf '%s' "$VOUT" | tail -c 1200 | VRC="$VRC" python3 -c 'import json,os,sys; tail=sys.stdin.buffer.read().decode("utf-8","replace"); print(json.dumps({"decision":"block","reason":"[fcode] .audit/verify-cmd failed (exit "+os.environ["VRC"]+") - the project typecheck/tests reject this change (this catches breakage beyond the diff, at any depth). FIX the failures, then finish. Output tail:\n"+tail}))' | emit_block
     exit 0
   fi
 fi
@@ -291,12 +338,24 @@ if ! command -v claude >/dev/null 2>&1; then
   # record_block first — otherwise the escape counters never advance and a host
   # with no claude on PATH would trap the turn forever with no way to release.
   record_block no-cli
-  printf '{"decision":"block","reason":"[fcode] You changed code but /audit-rescan has not run and the claude CLI is unavailable. Run /audit-rescan manually, fix any CRITICAL/HIGH issues, then finish."}'
+  printf '{"decision":"block","reason":"[fcode] You changed code but /audit-rescan has not run and the claude CLI is unavailable. Run /audit-rescan manually, fix any CRITICAL/HIGH issues, then finish."}' | emit_block
   exit 0
 fi
 
-printf '{"issues":[]}' > "$A/scan-issues.json"   # clear stale verdict before scanning
-printf '%s\n' "$CH" > "$A/.changed-files" 2>/dev/null   # authoritative diff list for the rescan (git-free)
+# Follow-up mode: the previous turn of THIS gate blocked on findings and the model has
+# edited since. Hand the rescan (a) those findings to re-check and (b) only the files
+# changed since, so it does not re-sweep code it already cleared. No usable previous
+# verdict → plain full rescan of the diff.
+rm -f "$A/.followup-files"
+if [ -s "$A/.prev-issues.json" ] && [ -s "$A/.rescan-filesums" ]; then
+  : > "$A/.followup-files"
+  (cd "$PROJ" 2>/dev/null && printf '%s\n' "$CH" | while IFS= read -r f; do
+     [ -f "$f" ] || continue
+     now=$(cksum < "$f" | awk '{print $1}')
+     old=$(awk -F'\t' -v f="$f" '$2==f{print $1; exit}' "$A/.rescan-filesums")
+     [ "$now" = "$old" ] || printf '%s\n' "$f"
+   done) >> "$A/.followup-files" 2>/dev/null
+fi
 
 # FCODE_RESCAN_MODEL — the scan model is the single biggest lever on how long the
 # main session sits blocked. Unset → inherit the session default (most thorough).
@@ -306,23 +365,48 @@ printf '%s\n' "$CH" > "$A/.changed-files" 2>/dev/null   # authoritative diff lis
 MODEL_OPT=""
 [ -n "${FCODE_RESCAN_MODEL:-}" ] && MODEL_OPT="--model ${FCODE_RESCAN_MODEL}"
 
+# run_rescan <timeout> — one headless rescan; returns its exit code.
+run_rescan() {
+  printf '{"issues":[]}' > "$A/scan-issues.json"   # clear stale verdict before scanning
+  printf '%s\n' "$CH" > "$A/.changed-files" 2>/dev/null   # authoritative diff list (git-free)
+  local rc=0
+  # shellcheck disable=SC2086
+  ( cd "$PROJ" && FCODE_RESCAN_RUNNING=1 timed "$1" claude -p "/audit-rescan" $MODEL_OPT --dangerously-skip-permissions >/dev/null 2>&1 ) || rc=$?
+  rm -f "$A/.changed-files"      # consumed — never leave it to go stale for a manual run
+  return $rc
+}
+
+RESCAN_T="${FCODE_RESCAN_TIMEOUT:-480}"
 RRC=0
-# shellcheck disable=SC2086
-( cd "$PROJ" && FCODE_RESCAN_RUNNING=1 timed "${FCODE_RESCAN_TIMEOUT:-480}" claude -p "/audit-rescan" $MODEL_OPT --dangerously-skip-permissions >/dev/null 2>&1 ) || RRC=$?
-rm -f "$A/.changed-files"                          # consumed — never leave it to go stale for a manual run
+run_rescan "$RESCAN_T" || RRC=$?
+
+# One retry for a crash / timeout / unreadable verdict — but only if the Stop hook's own
+# budget still has room. A retry that would run past FCODE_HOOK_TIMEOUT gets the hook
+# SIGKILLed before it can emit a block, i.e. fail-OPEN, so the retry is clamped to
+# what is left (minus a 30s margin) and skipped under 120s.
+if [ "$RRC" -ne 0 ] || ! scan_ok "$A/scan-issues.json"; then
+  LEFT=$(( ${FCODE_HOOK_TIMEOUT:-900} - ( $(date +%s) - GATE_T0 ) - 30 ))
+  if [ "$LEFT" -ge 120 ]; then
+    RT=$RESCAN_T; [ "$LEFT" -lt "$RT" ] && RT=$LEFT
+    glog rescan-retry
+    RRC=0
+    run_rescan "$RT" || RRC=$?
+  fi
+fi
+rm -f "$A/.followup-files"
 
 # Fail CLOSED: a crash / timeout (non-zero exit) is NOT "clean". scan-issues.json
 # is still the pre-cleared empty file, so reading it would wrongly PASS. Block
 # instead — the diff was never actually verified.
 if [ "$RRC" -ne 0 ]; then
   record_block rescan-crash
-  printf '{"decision":"block","reason":"[fcode] audit-rescan did not complete (exit '"$RRC"' — crash or timeout), so this change has NOT been verified. Run /audit-rescan manually, fix any issues, then finish."}'
+  printf '{"decision":"block","reason":"[fcode] audit-rescan did not complete (exit '"$RRC"' — crash or timeout), so this change has NOT been verified. Run /audit-rescan manually, fix any issues, then finish."}' | emit_block
   exit 0
 fi
 
-# Gate on ANY unresolved severity — CRITICAL, HIGH, and MEDIUM (read the full scan, not just open-issues).
+# Gate on CRITICAL and HIGH (plus MEDIUM when FCODE_BLOCK_MEDIUM=1) — read the full scan, not just open-issues.
 VERDICT=$(python3 - "$A/scan-issues.json" <<'PY'
-import json, sys
+import json, os, sys
 try:
     d = json.load(open(sys.argv[1]))
 except Exception:
@@ -337,7 +421,9 @@ if not isinstance(d, dict) or not isinstance(d.get("issues"), list):
           "so this change has NOT been verified. Run /audit-rescan manually, fix any "
           "issues, then finish."}))
     sys.exit(0)
-iss = [i for i in d["issues"] if str(i.get("severity", "")).upper() in ("CRITICAL", "HIGH", "MEDIUM")]
+# MEDIUM blocks only with FCODE_BLOCK_MEDIUM=1; otherwise it is banked after a clean pass.
+BLOCK = ("CRITICAL", "HIGH", "MEDIUM") if os.environ.get("FCODE_BLOCK_MEDIUM") == "1" else ("CRITICAL", "HIGH")
+iss = [i for i in d["issues"] if str(i.get("severity", "")).upper() in BLOCK]
 if not iss:
     sys.exit(0)          # clean → no output → allow
 order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
@@ -356,18 +442,22 @@ for i in iss[:10]:
         str(i.get("severity", "?")).upper(), i.get("category", ""),
         i.get("file", ""), text(i)))
 extra = "" if len(iss) <= 10 else "\n… and %d more" % (len(iss) - 10)
-reason = ("[fcode] audit-rescan found %d unresolved issue(s) — CRITICAL/HIGH/MEDIUM — in your new code. "
+reason = ("[fcode] audit-rescan found %d unresolved issue(s) — %s — in your new code. "
           "FIX all of them before finishing (full report in .audit/report.md):\n%s%s"
-          % (len(iss), "\n".join(rows), extra))
+          % (len(iss), "/".join(BLOCK), "\n".join(rows), extra))
 print(json.dumps({"decision": "block", "reason": reason}))
 PY
 )
 
 if [ -n "$VERDICT" ]; then
   record_block
-  printf '%s' "$VERDICT"
+  printf '%s' "$VERDICT" | emit_block
   exit 0
 fi
+
+# Not blocking on MEDIUM → keep them where /audit fix will find them (it reclaims
+# escaped-issues.json), instead of dropping them with the next scan's wipe.
+[ "${FCODE_BLOCK_MEDIUM:-0}" = "1" ] || BANK_SEV=MEDIUM bank_escaped
 
 # Clean → record the pass, advance the shadow baseline, clear block state, allow.
 # The sig short-circuits a future turn on this exact fingerprint — only honest when
@@ -376,5 +466,5 @@ fi
 if [ "$TRUNCATED" = "1" ]; then rm -f "$A/.rescan-sig"; else echo "$CUR" > "$A/.rescan-sig"; fi
 glog clean
 advance_baseline
-rm -f "$A/.rescan-blocked" "$A/.rescan-blockcount" "$A/.rescan-samediff"
+clear_block_state
 exit 0

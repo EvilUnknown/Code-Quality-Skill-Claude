@@ -39,6 +39,17 @@ judgement — runs **identically** in both modes. Gate mode drops reporting, nev
    - **Manual run** (flag unset) → compute it fresh and **ignore any stale `.audit/.changed-files`**: a git repo → `git status --porcelain` / `git diff --name-only HEAD`; a non-git project that has a shadow → `git --git-dir=.audit/.shadow --work-tree=. status --porcelain`.
    - If `.audit/.changed-files-deferred` is non-empty, the diff you were given is a **slice**, not the whole change. Never print `✅ SAFE TO CLOSE` off a slice — say how many files were deferred and that they scan on the following turns.
 
+## Follow-up mode (gate run only) — re-check, don't re-sweep
+
+If `.audit/.followup-files` exists, the gate already blocked this diff once and the main session has edited in response. Then:
+
+1. **Re-check every issue** in `.audit/.prev-issues.json`: re-read the cited file/line. Still present → keep it in `scan-issues.json`. Fixed (or file deleted) → drop it.
+2. **Run the full sweep** (categories, 5-Angle, blast radius, linters) **only on the files listed in `.followup-files`** — those are the lines the fix touched or introduced. An empty list means nothing changed: step 1 alone.
+3. Files **not** listed were fully scanned on the previous pass and are unchanged: do not re-sweep them for new issues (a fresh LLM pass on unchanged code just surfaces different nits and prolongs the block loop). They are still in scope as 1-hop *related* files of a listed file.
+4. `scan-issues.json` must hold **both** the still-open previous issues **and** any new ones.
+
+No `.followup-files` → ignore this section; do the normal full scan of `.changed-files`.
+
 ## What to skip
 
 - **Hidden files and folders** (any path component starting with a dot) — **EXCEPT `.env*` and `.github/`**, which stay auditable. So skip `.audit/`, `.claude/`, `.git/`, `.vscode/`, `.venv/`, `.idea/`, … but DO scan `.env*` (committed secrets) and `.github/` (CI security).
@@ -141,7 +152,7 @@ For each tool listed in `.audit/lint-cmd`, run it against just the changed sourc
 - RuboCop → `rubocop <changed .rb>`
 - golangci-lint → `golangci-lint run` on the package dir(s) of the changed files
 
-Fold **each** reported issue into `scan-issues.json` in the matching category (no-unused-vars → dead-code, type/arg errors → logic/error-handling, security cops → security, complexity → readability). Severity: tool **error → HIGH**, **warning → MEDIUM** — so they count toward the block verdict. Dedup against the LLM findings and `.audit/findings/`. Parity: only tools already in `lint-cmd`; none → skip. (The full whole-project lint runs under `/audit all`; here it is diff-scoped for speed.)
+Fold **each** reported issue into `scan-issues.json` in the matching category (no-unused-vars → dead-code, type/arg errors → logic/error-handling, security cops → security, complexity → readability). Severity: tool **error → HIGH**, **warning → MEDIUM** — so errors count toward the block verdict (warnings only when `FCODE_BLOCK_MEDIUM=1`). Dedup against the LLM findings and `.audit/findings/`. Parity: only tools already in `lint-cmd`; none → skip. (The full whole-project lint runs under `/audit all`; here it is diff-scoped for speed.)
 
 ## 5-Angle review — apply to EACH changed file
 
@@ -205,7 +216,7 @@ Then output a verdict line:
 
 ```
 🔴 N  🟡 N  🔵 N
-✅ SAFE TO CLOSE   — or —   ❌ NEEDS FIXES FIRST — resolve 🔴 / 🟡 / 🔵 before closing (the Stop gate blocks on all three)
+✅ SAFE TO CLOSE   — or —   ❌ NEEDS FIXES FIRST — resolve 🔴 / 🟡 / 🔵 before closing (the Stop gate blocks on 🔴 / 🟡 — and 🔵 only with FCODE_BLOCK_MEDIUM=1)
 ```
 
 If nothing found:
@@ -228,7 +239,7 @@ You do **not** write any signature or marker file. The `Stop` hook (`stop_gate.s
 
 1. It runs this skill headless (`claude -p "/audit-rescan"`, guarded by `FCODE_RESCAN_RUNNING=1` so it can't recurse).
 2. It then reads **`.audit/scan-issues.json`** — the findings you produced in the **Report** step.
-3. If **any** unresolved issue remains at **CRITICAL 🔴 / HIGH 🟡 / MEDIUM 🔵**, it **blocks the turn from ending** and tells the main session to fix them; only a fully clean diff lets the turn finish.
+3. If **any** unresolved issue remains at **CRITICAL 🔴 / HIGH 🟡**, it **blocks the turn from ending** and tells the main session to fix them. **MEDIUM 🔵** does not block by default (set `FCODE_BLOCK_MEDIUM=1` to make it block); it is still reported and is saved to `.audit/escaped-issues.json` for `/audit fix`.
 
 So the ONE thing that matters for the gate is that **`.audit/scan-issues.json` accurately reflects ALL current findings** (every severity, not just the top two):
 
