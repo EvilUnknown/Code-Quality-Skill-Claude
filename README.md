@@ -111,15 +111,15 @@ All hooks installed by FCode are **gated by `<project>/.audit/` existence**. In 
 |---|---|---|
 | `SessionStart` | project has `RULES-CODE-QUALITY.md` OR `.audit/` | auto-loads `RULES-CODE-QUALITY.md` + `.audit/README.md` + all findings into context (`RULES-examples.md` stays on-demand) (startup / `-c` / `--resume` / `/clear` / compact) |
 | `PostToolUse` (fast gate) | project has `.audit/` | deterministic shell check; **blocks** on hardcoded secrets / debug statements / weak md5·sha1 on the edited file |
-| `Stop` (rescan gate) | project has `.audit/` AND source code changed this turn | first runs `.audit/verify-cmd` if the project declares one (its own typecheck/tests — deterministic, catches 2+ hop breakage; failure blocks before any LLM call), then `/audit-rescan` (11 categories + 5 angles) over the diff **plus directly related files** (imports / importers, 1-hop), and **blocks the turn from ending while any CRITICAL/HIGH finding is unresolved** (MEDIUM too with `FCODE_BLOCK_MEDIUM=1`; otherwise MEDIUM is banked to `escaped-issues.json`) — new code must PASS clean, not just get scanned; recursion-guarded, escapes after repeated no-progress blocks |
+| `Stop` (rescan gate) | project has `.audit/` AND source code changed this turn | first runs `.audit/verify-code` if the project declares one (its own typecheck/tests — deterministic, catches 2+ hop breakage; failure blocks before any LLM call), then `/audit-rescan` (11 categories + 5 angles) over the diff **plus directly related files** (imports / importers, 1-hop), and **blocks the turn from ending while any CRITICAL/HIGH finding is unresolved** (MEDIUM too with `FCODE_BLOCK_MEDIUM=1`; otherwise MEDIUM is banked to `escaped-issues.json`) — new code must PASS clean, not just get scanned; recursion-guarded, escapes after repeated no-progress blocks |
 
-### Optional per-project deterministic verify — `.audit/verify-cmd`
+### Optional per-project deterministic verify — `.audit/verify-code`
 
 The 1-hop AI scan can miss breakage that propagates 2+ hops (A changes → B forwards → C breaks). That is exactly what the project's own compiler/type-checker/tests catch — deterministically, at any depth. Opt in per project:
 
-`<project>/.audit/verify-cmd` holds any shell command(s); non-zero exit blocks the turn.
+`<project>/.audit/verify-code` holds any shell command(s); non-zero exit blocks the turn.
 
-**Auto-generated on bootstrap**: the first `/audit` call detects tools the project ALREADY has (tsconfig → `tsc`, real `npm test`, pytest/mypy config, `vendor/bin/phpstan` + phpunit.xml/artisan, go.mod, Cargo.toml, gradlew/pom.xml, Gemfile+spec/, .sln, pubspec.yaml → `dart`/`flutter analyze`, svelte/astro deps → their checkers) and writes `verify-cmd` accordingly — parity rule, nothing is ever installed. Edit or delete freely; a file you wrote yourself is never overwritten. No tooling detected → falls back to a parse/compile check (see below). Per stack:
+**Auto-generated on bootstrap**: the first `/audit` call detects tools the project ALREADY has (tsconfig → `tsc`, real `npm test`, pytest/mypy config, `vendor/bin/phpstan` + phpunit.xml/artisan, go.mod, Cargo.toml, gradlew/pom.xml, Gemfile+spec/, .sln, pubspec.yaml → `dart`/`flutter analyze`, svelte/astro deps → their checkers) and writes `verify-code` accordingly — parity rule, nothing is ever installed. Edit or delete freely; a file you wrote yourself is never overwritten. No tooling detected → falls back to a parse/compile check (see below). Per stack:
 
 ```bash
 # TypeScript / Node (Next.js, NestJS, React Native, Electron, Svelte, Astro)
@@ -154,13 +154,13 @@ flutter analyze && flutter test        # pure Dart:  dart analyze && dart test
 npx svelte-check                        # Astro:  npx astro check
 ```
 
-> Dynamic languages (PHP, Ruby, Python) have no compile step — a changed signature breaking a caller elsewhere only explodes at runtime, so the real nets are the static analyzer (**PHPStan**/Psalm, **mypy**, Sorbet) plus tests. Compiled/analyzed languages (Go, Rust, Java, C#, TS via `tsc`, **Dart via `dart analyze`**) get N-hop contract checking from the compiler/analyzer itself. Declare only tools the project ALREADY has — verify-cmd runs commands, it never installs anything.
+> Dynamic languages (PHP, Ruby, Python) have no compile step — a changed signature breaking a caller elsewhere only explodes at runtime, so the real nets are the static analyzer (**PHPStan**/Psalm, **mypy**, Sorbet) plus tests. Compiled/analyzed languages (Go, Rust, Java, C#, TS via `tsc`, **Dart via `dart analyze`**) get N-hop contract checking from the compiler/analyzer itself. Declare only tools the project ALREADY has — verify-code runs commands, it never installs anything.
 
-> **Test-less projects still get a floor.** When bootstrap finds no test/type-check tooling at all, `verify-cmd` falls back to a parse/compile check using only the language runtime — `ast.parse` for Python, `php -l`, `node --check` — which catches broken/unparseable code (not logic or N-hop breakage). Adding real tests/types upgrades the gate automatically on the next bootstrap.
+> **Test-less projects still get a floor.** When bootstrap finds no test/type-check tooling at all, `verify-code` falls back to a parse/compile check using only the language runtime — `ast.parse` for Python, `php -l`, `node --check` — which catches broken/unparseable code (not logic or N-hop breakage). Adding real tests/types upgrades the gate automatically on the next bootstrap.
 
 ### Linters as findings — `.audit/lint-cmd`
 
-Separate from the pass/fail `verify-cmd`, bootstrap also detects the project's **static-analysis / lint tools** and writes them to `.audit/lint-cmd` (ESLint, PHPStan, Psalm, ruff, flake8, RuboCop, golangci-lint). `/audit all` and each category scan run these on the whole tree and **fold every reported issue into findings** in the matching category (ESLint `no-unused-vars` → dead-code, PHPStan type error → logic, RuboCop security cop → security, …) — deterministic, high-confidence findings alongside the LLM scan, deduped. Parity rule again: only tools the project already has; nothing is ever installed.
+Separate from the pass/fail `verify-code`, bootstrap also detects the project's **static-analysis / lint tools** and writes them to `.audit/lint-cmd` (ESLint, PHPStan, Psalm, ruff, flake8, RuboCop, golangci-lint). `/audit all` and each category scan run these on the whole tree and **fold every reported issue into findings** in the matching category (ESLint `no-unused-vars` → dead-code, PHPStan type error → logic, RuboCop security cop → security, …) — deterministic, high-confidence findings alongside the LLM scan, deduped. Parity rule again: only tools the project already has; nothing is ever installed.
 
 The end-of-turn Stop gate also runs these linters, but **scoped to just the changed files** (fast), and folds their issues into the block verdict — so new code must pass the project's own linters, not only the LLM review, before the turn can end.
 
@@ -321,7 +321,7 @@ Clean those manually if you want a fully blank slate.
 
 **v3.1.1** — Fixed the startup warnings Claude Code prints for path-scoped `Write(...)` / `MultiEdit(...)` permission rules. Only `Edit(path)` is matched by file permission checks, and it already covers every file-editing tool, so the bundle now grants `Read(.claude/**)`, `Edit(.claude/**)`, `Read(.audit/**)`, `Edit(.audit/**)` only. Installing (or uninstalling) also purges the four legacy grants from an existing `~/.claude/settings.json`.
 
-**Unreleased (hardening)** — Two full adversarial reviews with per-finding verification. Closed Stop-gate fail-open paths (fails CLOSED on rescan crash/timeout; symmetric uninstall that keeps the user's own permissions; escape-counter fixes). Added a **parse-check `verify-cmd` fallback** for test-less projects and stack support for **Flutter/Dart, Electron security, Svelte/Astro**.
+**Unreleased (hardening)** — Two full adversarial reviews with per-finding verification. Closed Stop-gate fail-open paths (fails CLOSED on rescan crash/timeout; symmetric uninstall that keeps the user's own permissions; escape-counter fixes). Added a **parse-check `verify-code` fallback** for test-less projects and stack support for **Flutter/Dart, Electron security, Svelte/Astro**.
 
 **v3.1.0** — Bug rule guard system added. The audit suite now provably refuses to propose features the project lacks (4 guard layers + 2 backstops). RULES-CODE-QUALITY.md STEP 3 scope clarified: "New Feature workflow" applies only when user explicitly requests a feature, never to `/audit fix` or `/audit-fix-all`.
 

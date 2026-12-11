@@ -48,9 +48,9 @@ Skip categories marked ⚫ N/A.
 If every 🔴/🟡/🔵 across the 11 `.audit/findings/<category>.md` files is `[x]` or `[~]` and no `⚠️ [?]` remains, **first confirm the project's own checks actually pass** before declaring done:
 
 ```bash
-[ -s .audit/verify-cmd ] && { bash .audit/verify-cmd; echo "verify-exit=$?"; }
+[ -s .audit/verify-code ] && { bash .audit/verify-code; echo "verify-exit=$?"; }
 ```
-If `verify-cmd` exits non-zero, the build/tests are RED even though every finding is marked fixed — a fix broke something. Do NOT declare complete: add the failure to `.audit/findings/testing.md` as `[!]` and keep looping. Only when findings are all resolved AND `verify-cmd` passes (or is absent):
+If `verify-code` exits non-zero, the build/tests are RED even though every finding is marked fixed — a fix broke something. Do NOT declare complete: add the failure to `.audit/findings/testing.md` as `[!]` and keep looping. Only when findings are all resolved AND `verify-code` passes (or is absent):
 
 ```
 ✅ QUALITY_COMPLETE — all issues resolved

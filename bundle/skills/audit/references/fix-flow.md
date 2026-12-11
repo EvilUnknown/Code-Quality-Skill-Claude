@@ -44,7 +44,7 @@ Before touching code, note for the affected file(s):
 ## Hooks (automatic)
 
 - **Per-edit gate** — the `PostToolUse` hook greps each Write/Edit for high-confidence mechanical violations (hardcoded secrets, debug/dump statements, weak md5/sha1) and blocks on a hit.
-- **End-of-turn gate** — the `Stop` hook runs `.audit/verify-cmd` (if declared) + `/audit-rescan` over the diff and blocks the turn while any CRITICAL/HIGH finding is unresolved (MEDIUM too with `FCODE_BLOCK_MEDIUM=1`).
+- **End-of-turn gate** — the `Stop` hook runs `.audit/verify-code` (if declared) + `/audit-rescan` over the diff and blocks the turn while any CRITICAL/HIGH finding is unresolved (MEDIUM too with `FCODE_BLOCK_MEDIUM=1`).
 
 If a hook blocks → fix immediately, then continue.
 

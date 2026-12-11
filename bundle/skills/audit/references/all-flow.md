@@ -16,12 +16,12 @@ Skip categories marked N/A by the auto-detect rules in `scan-flow.md`.
 
 The project's own tools are the deterministic backbone of an otherwise LLM-driven sweep. Run them first and fold their output into findings.
 
-**(a) verify-cmd — pass/fail gate.** If `.audit/verify-cmd` exists:
+**(a) verify-code — pass/fail gate.** If `.audit/verify-code` exists:
 
 ```bash
-[ -s .audit/verify-cmd ] && { bash .audit/verify-cmd; echo "verify-exit=$?"; }
+[ -s .audit/verify-code ] && { bash .audit/verify-code; echo "verify-exit=$?"; }
 ```
-- **Exit non-zero** → the project's build/tests are RED. That is a **bug in an existing artifact** (Bug rule: a red suite is reportable; a *missing* suite is not). Add ONE finding to the **testing** category — `severity` HIGH, `file` = the first failing test/file if identifiable (else `verify-cmd`), `description` = "project verify-cmd fails: <first error line>".
+- **Exit non-zero** → the project's build/tests are RED. That is a **bug in an existing artifact** (Bug rule: a red suite is reportable; a *missing* suite is not). Add ONE finding to the **testing** category — `severity` HIGH, `file` = the first failing test/file if identifiable (else `verify-code`), `description` = "project verify-code fails: <first error line>".
 - **Exit 0 / no file** → nothing to add.
 
 **(b) lint-cmd — the project's linters/analyzers (ESLint, PHPStan, Psalm, ruff, flake8, RuboCop, golangci-lint, …).** If `.audit/lint-cmd` exists:

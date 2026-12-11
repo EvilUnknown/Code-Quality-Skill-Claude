@@ -190,14 +190,14 @@ judge all five angles; any angle you mark `issue` goes straight into `scan-issue
 A "SAFE TO CLOSE" verdict is dishonest if the project's own tests are red. So on a **manual** `/audit-rescan`, run the project's check first:
 
 ```bash
-if [ -z "${FCODE_RESCAN_RUNNING:-}" ] && [ -s .audit/verify-cmd ]; then
-  bash .audit/verify-cmd; echo "verify-exit=$?"
+if [ -z "${FCODE_RESCAN_RUNNING:-}" ] && [ -s .audit/verify-code ]; then
+  bash .audit/verify-code; echo "verify-exit=$?"
 fi
 ```
 
-- Skip it when `FCODE_RESCAN_RUNNING` is set — that means the `Stop` gate spawned this run and **already ran verify-cmd itself**; running it again just doubles the wait.
-- If `verify-exit` is non-zero → the verdict below MUST be **❌ NEEDS FIXES FIRST**, and note "project verify-cmd failed" with the failing output. This catches transitive breakage the diff-scoped scan cannot.
-- No `verify-cmd` file → nothing to run; proceed normally.
+- Skip it when `FCODE_RESCAN_RUNNING` is set — that means the `Stop` gate spawned this run and **already ran verify-code itself**; running it again just doubles the wait.
+- If `verify-exit` is non-zero → the verdict below MUST be **❌ NEEDS FIXES FIRST**, and note "project verify-code failed" with the failing output. This catches transitive breakage the diff-scoped scan cannot.
+- No `verify-code` file → nothing to run; proceed normally.
 
 ## Report
 

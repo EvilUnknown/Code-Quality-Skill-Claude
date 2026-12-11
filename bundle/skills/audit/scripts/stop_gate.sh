@@ -1,14 +1,14 @@
 #!/bin/bash
 # stop_gate.sh — FCode Stop-hook gate.
 #
-# When source code changed this turn, runs .audit/verify-cmd (pass/fail gate) then
+# When source code changed this turn, runs .audit/verify-code (pass/fail gate) then
 # /audit-rescan over the diff, and BLOCKS the turn from ending while any unresolved
 # CRITICAL/HIGH finding remains (MEDIUM too with FCODE_BLOCK_MEDIUM=1) — so new code must actually comply with
 # RULES-CODE-QUALITY.md before the turn can finish, not merely be scanned.
 #
 # Only source-code changes count (code extensions, hidden paths excluded except
 # .env* and .github/). Files under .audit/ this reads or writes:
-#   verify-cmd          project's own pass/fail check (opt-in); non-zero → block
+#   verify-code         project's own pass/fail check (opt-in); non-zero → block
 #   lint-cmd            project's linters (run diff-scoped by the rescan skill)
 #   .changed-files      authoritative diff list handed to the rescan; removed after
 #   scan-issues.json    findings the rescan writes; read for the block verdict
@@ -42,6 +42,9 @@ GATE_T0=$(date +%s)   # hook start — the retry budget below is measured from h
 PROJ="${CLAUDE_PROJECT_DIR:-$PWD}"
 A="$PROJ/.audit"
 [ -d "$A" ] || exit 0
+# verify-cmd was renamed to verify-code — carry an existing project's file over
+# instead of silently dropping its deterministic check.
+[ -e "$A/verify-code" ] || { [ -e "$A/verify-cmd" ] && mv "$A/verify-cmd" "$A/verify-code"; }
 
 FILT='[ /]\.([^eg]|e[^n]|en[^v]|g[^i]|gi[^t]|git[^h]|gith[^u]|githu[^b])'
 EXT='\.(py|php|js|jsx|ts|tsx|mjs|cjs|vue|svelte|astro|dart|go|rb|java|kt|swift|rs|c|cc|cpp|cxx|h|hpp|cs|sql|sh|bash|zsh)"?$'
@@ -323,17 +326,17 @@ timed() {
 }
 
 # ── Deterministic verify (opt-in) ────────────────────────────────────────────
-# If the project declares its own check command in .audit/verify-cmd (e.g.
+# If the project declares its own check command in .audit/verify-code (e.g.
 # "npx tsc --noEmit && npm test --silent" or "python -m pytest -q"), run it
 # FIRST: it is deterministic and catches transitive (2+ hop) breakage the
 # 1-hop AI scan cannot see — and a failure blocks before spending an LLM call.
 # Timeout: FCODE_VERIFY_TIMEOUT seconds (default 300); timeout counts as fail.
-if [ -s "$A/verify-cmd" ]; then
-  VOUT=$( (cd "$PROJ" && timed "${FCODE_VERIFY_TIMEOUT:-300}" bash "$A/verify-cmd") 2>&1 )
+if [ -s "$A/verify-code" ]; then
+  VOUT=$( (cd "$PROJ" && timed "${FCODE_VERIFY_TIMEOUT:-300}" bash "$A/verify-code") 2>&1 )
   VRC=$?
   if [ "$VRC" -ne 0 ]; then
     record_block verify
-    printf '%s' "$VOUT" | tail -c 1200 | VRC="$VRC" python3 -c 'import json,os,sys; tail=sys.stdin.buffer.read().decode("utf-8","replace"); print(json.dumps({"decision":"block","reason":"[fcode] .audit/verify-cmd failed (exit "+os.environ["VRC"]+") - the project typecheck/tests reject this change (this catches breakage beyond the diff, at any depth). FIX the failures, then finish. Output tail:\n"+tail}))' | emit_block
+    printf '%s' "$VOUT" | tail -c 1200 | VRC="$VRC" python3 -c 'import json,os,sys; tail=sys.stdin.buffer.read().decode("utf-8","replace"); print(json.dumps({"decision":"block","reason":"[fcode] .audit/verify-code failed (exit "+os.environ["VRC"]+") - the project typecheck/tests reject this change (this catches breakage beyond the diff, at any depth). FIX the failures, then finish. Output tail:\n"+tail}))' | emit_block
     exit 0
   fi
 fi
