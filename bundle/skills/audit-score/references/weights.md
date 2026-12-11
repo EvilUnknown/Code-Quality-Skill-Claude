@@ -34,7 +34,7 @@ Unused imports, commented-out blocks, debug statements, unreachable code.
 API format differs, naming violations, unstructured logs, missing versioning.
 
 ## ✨ Readability — 6%
-File > 300 lines, function > 30 lines, nesting > 3, params > 3, component > 200 lines (RULE 6 hard limits).
+File > 300 lines, function > 30 lines, nesting > 3, params > 3, component > 200 lines (RULE 6 hard limits); hardcoded URL/host/path/env-specific ID, magic numbers (RULE 6 → No hardcoded values).
 
 ## 🏗️ Architecture — 5%
 Wrong layer placement, no DI, circular deps, missing abstraction.

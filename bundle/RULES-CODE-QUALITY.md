@@ -56,7 +56,7 @@ Still audited (do NOT skip):
 - [!] Run **regression check** on every file created or modified:
   - No new unused import, no null check removed, no await lost
   - No error handling removed, no API format changed, no debug statement left
-  - New code: no float for money, no magic number, no hardcoded value
+  - New code: no float for money, no magic number, no hardcoded value (see RULE 6 → No hardcoded values)
 - [!] Run **quality gate** on every new/changed line of code:
   - Names describe intent, follow stack convention
   - No function > 30 lines, no nesting > 3 levels, no function > 3 params
@@ -327,6 +327,29 @@ Apply to **function length**, **file length**, and **component size** (the limit
 
 Why three tiers (and not "any breach = HIGH"): a function 31 lines is barely over the 30 limit and a quick split fixes it; a function 200 lines is a structural problem hiding multiple responsibilities. Same hard limit, different urgency. The audit pipeline (`/audit readability` → `/audit-fix-all`) uses these tiers to order fixes within the Readability category.
 
+### No hardcoded values
+
+A literal that encodes a decision (environment, business rule, limit, UI text, design token) must live in ONE named place — env/config, a constants module, the theme, or the i18n catalog — and code references it by name.
+
+> ⚙️ **Conditional (parity):** "the right place" is the one the project already uses. No i18n catalog → inline UI text is NOT a finding; no theme/design tokens → inline colors are NOT a finding. Environment-specific values and secrets stay absolute. See RULE 9 → parity.
+
+Fixed severity per kind — do not re-grade:
+
+| Kind of hardcoded value | Example | Must live in | Severity | Category |
+|---|---|---|---|---|
+| Secret / credential | API key, password, JWT secret, token, DSN with password | env / secret manager | 🔴 CRITICAL | `security` (RULE 3) |
+| Environment-specific value | base URL, host, port, DB/bucket/queue name, absolute filesystem path, prod-only ID (tenant, account, channel) | env / config | 🟡 HIGH | `readability` |
+| Literal that duplicates an existing named constant, config key, theme token or i18n key | `if (role === 'admin')` when `Role.ADMIN` exists; `#1E40AF` when `colors.primary` is that value | the existing name | 🟡 HIGH | `readability` |
+| Unnamed magic number / business string | `if (attempts > 5)`, `timeout: 30000`, `price * 0.08`, `status === 'P'` | named constant / config | 🔵 MEDIUM | `readability` |
+
+**Not a finding** (exempt):
+- `0`, `1`, `-1`, `2` in plain arithmetic / indexing / halving, `''`, `[]`, `{}`, `true`/`false`, `null`
+- The literal on the right-hand side of a named constant / config / enum / theme / i18n declaration — that IS the one place
+- Test files and fixtures, seed data, migrations, example/sample files (`.env.example`, docs)
+- Framework-mandated literals: HTTP status codes passed to the framework's own response API, route paths in route definitions, CSS/StyleSheet values in a project with no theme
+- Log / exception message text (unless the project routes them through i18n)
+- Same literal used once AND self-explanatory by its name in context (`const maxRetries = 3` local is already named)
+
 ---
 
 ## RULE 7 — No Dead Code
@@ -556,6 +579,8 @@ No `[?]` items remain unreviewed.
 - [!] All names describe intent clearly
 - [!] No function has more than 3 parameters (use DTO/object)
 - [!] No magic numbers — use named constants
+- [!] No hardcoded URL / host / port / path / env-specific ID — read from env/config (RULE 6 → No hardcoded values)
+- [!] No literal that duplicates an existing constant, config key, theme token or i18n key
 
 ### 🗑️ Dead Code
 - [!] No unused imports or dependencies

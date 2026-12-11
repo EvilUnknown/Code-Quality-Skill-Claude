@@ -5,7 +5,7 @@
 >
 > **Source of truth**: `RULES-CODE-QUALITY.md` → RULE 6. Numbers below are mirrored from there — if they ever drift, RULES-CODE-QUALITY.md wins.
 
-This category is the mechanical detector for **RULE 6 — Code Readability** hard limits. Every check here is measurable (line count, depth count, param count) — no judgment required.
+This category is the detector for **RULE 6 — Code Readability**: the hard limits (measurable — line count, depth count, param count, no judgment required) and **No hardcoded values** (see the section below).
 
 ### Hard limits (from RULES-CODE-QUALITY.md RULE 6)
 
@@ -48,6 +48,30 @@ Examples for this category (every check below targets EXISTING code — that is 
 See **`RULES-CODE-QUALITY.md` → RULE 6 → Severity scaling for length-based limits** — that's the source of truth. Summary: ≤ 20 % over → 🔵 MEDIUM, 21 – 100 % → 🟡 HIGH, > 100 % → 🔴 CRITICAL. Nesting and parameter breaches are discrete → always 🟡 HIGH.
 
 If RULES-CODE-QUALITY.md and this file ever disagree, RULES-CODE-QUALITY.md wins.
+
+### No hardcoded values (from RULES-CODE-QUALITY.md RULE 6)
+
+Severity is fixed per kind — copy it, do not re-grade:
+
+| Kind | Severity | Category |
+|---|---|---|
+| Secret / credential | 🔴 CRITICAL | `security` — leave to `security.md`, do not double-report here |
+| Environment-specific value (URL, host, port, DB/bucket/queue name, absolute path, prod-only ID) | 🟡 HIGH | `readability` |
+| Literal duplicating an existing constant / config key / theme token / i18n key | 🟡 HIGH | `readability` |
+| Unnamed magic number / business string | 🔵 MEDIUM | `readability` |
+
+How to detect:
+- Grep source for `https?://`, `localhost`, `127.0.0.1`, `:\d{4,5}\b`, absolute paths (`/home/`, `/var/`, `C:\\`), long numeric/UUID IDs.
+- For each literal in a comparison, timeout, limit, rate, price or retry count, check whether a named constant/config already holds it (`grep` the constants/config/theme/i18n files for the same value).
+- Skip the exemptions listed in RULE 6 → No hardcoded values (trivial `0/1/-1/2`, declaration right-hand sides, tests/fixtures/seeds/migrations/examples, framework-mandated literals, log text).
+
+Examples:
+- ✅ `fetch('https://api.prod.example.com/orders')` in a service while the project reads `API_BASE_URL` elsewhere → 🟡 HIGH, use the config value.
+- ✅ `if (user.role === 'admin')` and `enum Role { ADMIN = 'admin' }` exists → 🟡 HIGH, use `Role.ADMIN`.
+- ✅ `await sleep(30000)` with no name → 🔵 MEDIUM, extract `RETRY_DELAY_MS`.
+- ❌ Project has no i18n library → inline button text is NOT a finding.
+- ❌ `export const MAX_UPLOAD_MB = 10` → that IS the named place, not a finding.
+- ❌ `expect(total).toBe(42)` in a test → exempt.
 
 ---
 
@@ -111,3 +135,6 @@ If RULES-CODE-QUALITY.md and this file ever disagree, RULES-CODE-QUALITY.md wins
 - [!] No constants file exceeds 300 lines — group by domain into separate files
 - [!] No test file exceeds 300 lines — split per feature / per function under test
 - [!] No god class with > 7 methods that mixes unrelated responsibilities
+- [!] No hardcoded URL / host / port / absolute path / env-specific ID — read from env/config
+- [!] No literal that duplicates an existing constant, config key, theme token or i18n key
+- [!] No unnamed magic number / business string — named constant

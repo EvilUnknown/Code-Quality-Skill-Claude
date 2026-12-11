@@ -94,6 +94,7 @@ For each changed file, sweep the relevant categories. Pay extra attention to:
 - new imports without usage (dead code)
 - new business logic without tests (testing)
 - new env vars not in `.env.example` (staging/monitoring)
+- new hardcoded values — secret (security), URL/host/port/path/env-specific ID, literal duplicating an existing constant, unnamed magic number (readability; severities fixed in `RULES-CODE-QUALITY.md` → RULE 6 → No hardcoded values)
 
 ## Related-file context — check the blast radius
 
