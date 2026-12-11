@@ -60,6 +60,8 @@ Severity is fixed per kind — copy it, do not re-grade:
 | Literal duplicating an existing constant / config key / theme token / i18n key | 🟡 HIGH | `readability` |
 | Unnamed magic number / business string | 🔵 MEDIUM | `readability` |
 
+Env-specific values stay in `readability` on purpose — `staging` is skipped when the project has no CI/CD config, which would drop them.
+
 How to detect:
 - Grep source for `https?://`, `localhost`, `127.0.0.1`, `:\d{4,5}\b`, absolute paths (`/home/`, `/var/`, `C:\\`), long numeric/UUID IDs.
 - For each literal in a comparison, timeout, limit, rate, price or retry count, check whether a named constant/config already holds it (`grep` the constants/config/theme/i18n files for the same value).

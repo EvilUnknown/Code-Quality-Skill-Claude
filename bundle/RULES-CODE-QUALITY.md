@@ -346,6 +346,8 @@ Fixed severity per kind — do not re-grade:
 | Literal that duplicates an existing named constant, config key, theme token or i18n key | `if (role === 'admin')` when `Role.ADMIN` exists; `#1E40AF` when `colors.primary` is that value | the existing name | 🟡 HIGH | `readability` |
 | Unnamed magic number / business string | `if (attempts > 5)`, `timeout: 30000`, `price * 0.08`, `status === 'P'` | named constant / config | 🔵 MEDIUM | `readability` |
 
+Why env-specific values are `readability`, not `staging`: the `staging` category is skipped entirely when a project has no CI/CD config, so filing them there would silently drop them in small projects. Keep them in `readability`.
+
 **Not a finding** (exempt):
 - `0`, `1`, `-1`, `2` in plain arithmetic / indexing / halving, `''`, `[]`, `{}`, `true`/`false`, `null`
 - The literal on the right-hand side of a named constant / config / enum / theme / i18n declaration — that IS the one place
