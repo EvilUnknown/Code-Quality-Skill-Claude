@@ -780,6 +780,28 @@ Track project quality score over time. Updated after every `/audit-score` run.
 | < 6.0 | F | Not production ready |
 """
 
+def _py_has_module(name):
+    """True when `python3 -m <name>` would run here — the same interpreter
+    verify-code calls, started in the project root (so an active venv counts).
+    A configured-but-missing tool must not become a verify-code that always fails."""
+    import subprocess
+    try:
+        return subprocess.run(['python3', '-c', f'import {name}'], cwd=str(PROJECT_ROOT),
+                              capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _uses_unittest(paths):
+    for p in paths:
+        try:
+            if 'unittest' in p.read_text(encoding='utf-8', errors='ignore'):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def detect_verify_cmd():
     """Auto-detect the project's OWN deterministic check command (parity rule:
     only tools that already exist here — never suggest installing anything).
@@ -818,19 +840,23 @@ def detect_verify_cmd():
             pyproject = pp.read_text(encoding='utf-8', errors='ignore')
         except OSError:
             pyproject = ''
+    nested_tests = list(root.glob('tests/test_*.py'))
+    test_files = list(root.glob('test_*.py')) + nested_tests
     has_pytest_cfg = (
         (root / 'pytest.ini').exists() or (root / 'conftest.py').exists()
-        or '[tool.pytest' in pyproject
-        or any(root.glob('test_*.py')) or any(root.glob('tests/test_*.py'))
+        or '[tool.pytest' in pyproject or bool(test_files)
     )
     has_mypy = (root / 'mypy.ini').exists() or '[tool.mypy' in pyproject
     # mypy is a standalone type-check gate like tsc/go build — detect it whether or
     # not the project also has pytest, so a mypy-only project still gets a verify-code.
     py = []
-    if has_mypy:
+    if has_mypy and _py_has_module('mypy'):
         py.append('python3 -m mypy .')
-    if has_pytest_cfg:
+    if has_pytest_cfg and _py_has_module('pytest'):
         py.append('python3 -m pytest -q')
+    elif _uses_unittest(test_files):
+        # No pytest installed, but stdlib unittest tests run without it.
+        py.append('python3 -m unittest discover -s ' + ('tests' if nested_tests else '.'))
     if py:
         parts.append(' && '.join(py))
 
@@ -1053,7 +1079,7 @@ def bootstrap():
                     '# 2+ hop breakage — add tests/types and re-bootstrap to upgrade this gate.\n'
                     '# Edit or delete freely.\n'
                     + fb + '\n', encoding='utf-8')
-                verify_note = 'syntax-check fallback (no tests found) — add tests for real coverage'
+                verify_note = 'syntax-check fallback (no installed test/type-check tool found) — add or install one for real coverage'
 
     # Auto-generate .audit/lint-cmd from the project's EXISTING linters/analyzers.
     lint = audit / 'lint-cmd'
