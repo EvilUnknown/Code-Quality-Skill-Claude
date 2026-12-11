@@ -231,6 +231,12 @@ Open a Go/Rust/Java/anything project that has no `.audit/` — every audit hook 
 
 A project's own `RULES-CODE-QUALITY.md` (if present at the project root) **takes priority** over `~/.claude/RULES-CODE-QUALITY.md` — useful for stack-specific rules.
 
+Every audit flow also loads the project's own agent rules and skills — `CLAUDE.md` (root and nested), `.claude/skills/`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.cursor/rules/`, `.github/copilot-instructions.md`, … — and **the project wins** where they disagree: what the project allows is not a finding, what it requires is. Two things stay fixed regardless: the audit mechanics (report-only, Bug rule, output format, Stop gate) and the security floor (no hardcoded secrets, parameterized SQL, password hashing, input validation, SSRF guards). Details: `bundle/skills/audit/references/project-context.md`.
+
+## No hardcoded values
+
+RULE 6 → *No hardcoded values* gives each kind a fixed severity: secret 🔴 CRITICAL (security) · env-specific URL/host/port/path/ID 🟡 HIGH · literal duplicating an existing constant/config/theme/i18n key 🟡 HIGH · unnamed magic number 🔵 MEDIUM. Parity applies — no i18n or theme in the project → inline text/colors are not findings. `/audit-rescan` checks new hardcoded values on every diff.
+
 ## Layout of this repo
 
 ```

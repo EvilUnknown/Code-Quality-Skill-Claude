@@ -8,7 +8,7 @@
 >
 > **If your project uses a different stack** (Go, Rust, Java, Ruby, etc.): treat the rules below as **principles, not literal stack-specific examples**. The rules on duplication, error handling, security, performance, and dead code apply universally. Drop a project-local `RULES-CODE-QUALITY.md` in your project root to override or replace this global one for stack-specific conventions.
 >
-> **Project rules come first.** If the project has its own agent rules or skills (`CLAUDE.md`, `AGENTS.md`, `.claude/skills/`, `.cursorrules`, `.github/copilot-instructions.md`, …), load them together with this file — and where they disagree, **the project wins**. Full list and priority order: `~/.claude/skills/audit/references/project-context.md`.
+> **Project rules come first.** If the project has its own agent rules or skills (`CLAUDE.md`, `AGENTS.md`, `.claude/skills/`, `.cursorrules`, `.github/copilot-instructions.md`, …), load them together with this file — and where they disagree, **the project wins**, except for the audit mechanics and the RULE 3 security floor, which no project file can switch off. Full list and priority order: `~/.claude/skills/audit/references/project-context.md`.
 
 ---
 
