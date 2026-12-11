@@ -462,7 +462,7 @@ _Code examples for PHP/Python/Next.js/NestJS/React Native: see `~/.claude/RULES-
 All audit results stored in `.audit/` at the project root.
 
 ### Every session starts with
-> These files are **auto-loaded into context by the `SessionStart` hook** on every `claude` startup, `claude -c` / `--continue`, `claude --resume`, `/clear`, and after compaction — so this file (`RULES-CODE-QUALITY.md`), `.audit/README.md`, and every `.audit/findings/<category>.md` are already in front of you. No need to re-Read them with a tool; just use them. (`RULES-examples.md` is the one exception — read it on demand.) If a session ever starts without them (hook not installed), fall back to reading manually:
+> These files are **auto-loaded into context by the `SessionStart` hook** on every `claude` startup, `claude -c` / `--continue`, `claude --resume`, `/clear`, and after compaction — so this file (`RULES-CODE-QUALITY.md`), the project's agent rule files (`AGENTS.md`, `.cursorrules`, `.github/copilot-instructions.md`, … — `CLAUDE.md` is loaded by Claude Code itself), `.audit/README.md`, and every `.audit/findings/<category>.md` are already in front of you. No need to re-Read them with a tool; just use them. (`RULES-examples.md` is the one exception — read it on demand.) If a session ever starts without them (hook not installed), fall back to reading manually:
 1. Read `.audit/README.md`
 2. Read all `.audit/findings/<category>.md` files (per-project state — see `~/.claude/skills/audit/references/<category>.md` for the rule definitions)
 3. Continue from where the last session stopped

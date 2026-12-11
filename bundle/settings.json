@@ -13,7 +13,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "# FCODE_QUALITY_MARKER [fcode-quality v3.1.2] DO_NOT_EDIT\nPROJ=\"${CLAUDE_PROJECT_DIR:-$PWD}\"\nRULES=\"\"\nif [ -f \"$PROJ/RULES-CODE-QUALITY.md\" ]; then\n  RULES=\"$PROJ/RULES-CODE-QUALITY.md\"\nelif [ -d \"$PROJ/.audit\" ] && [ -f \"$HOME/.claude/RULES-CODE-QUALITY.md\" ]; then\n  RULES=\"$HOME/.claude/RULES-CODE-QUALITY.md\"\nfi\n[ -z \"$RULES\" ] && exit 0\necho \"===== RULES-CODE-QUALITY.md \u2014 MANDATORY: re-read and follow for every task this session =====\"\ncat \"$RULES\"\nif [ -d \"$PROJ/.audit\" ]; then\n  [ -f \"$PROJ/.audit/README.md\" ] && { printf '\\n===== .audit/README.md =====\\n'; cat \"$PROJ/.audit/README.md\"; }\n  if ls \"$PROJ\"/.audit/findings/*.md >/dev/null 2>&1; then\n    printf '\\n===== .audit/findings/ \u2014 current audit state, continue from here =====\\n'\n    for f in \"$PROJ\"/.audit/findings/*.md; do printf -- '--- %s ---\\n' \"${f##*/}\"; cat \"$f\"; done\n  fi\nfi\nexit 0",
+            "command": "# FCODE_QUALITY_MARKER [fcode-quality v3.1.2] DO_NOT_EDIT\nG=\"$HOME/.claude/skills/audit/scripts/session_start.sh\"\n[ -f \"$G\" ] && exec bash \"$G\"\nexit 0",
             "timeout": 10
           }
         ],
