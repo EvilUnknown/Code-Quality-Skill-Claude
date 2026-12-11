@@ -14,7 +14,7 @@ A project often already states its own conventions for AI agents. Load them toge
 | Other agents | `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.cursor/rules/*.mdc`, `.windsurfrules`, `.clinerules`, `.github/copilot-instructions.md`, `.github/instructions/*.md` |
 | Project-local rules | `RULES-CODE-QUALITY.md` in the project root (already overrides the global copy) |
 
-When writing code outside an audit flow, the `SessionStart` hook (`scripts/session_start.sh`) has already put the files above in context — except `CLAUDE.md` and `.claude/skills/`, which Claude Code loads itself — so new code follows them from the start.
+When writing code outside an audit flow, the `SessionStart` hook (`scripts/session_start.sh`) has already put the small agent rule files above in context, within a 4 KB budget (larger ones are named for you to Read) — `CLAUDE.md`, `AGENTS.md` and `.claude/skills/` are left to Claude Code, which loads them itself — so new code follows them from the start.
 
 Loading these is **reading context, not scanning**: the hidden-path skip rule (`.claude/`, `.cursor/`, …) still applies — never report issues *in* these files.
 
