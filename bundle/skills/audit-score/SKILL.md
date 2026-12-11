@@ -19,9 +19,9 @@ Read the entire codebase and produce an overall score out of 10 across 12 weight
 3. Read `.audit/*.json` — runtime state from prior scans
 4. Read category weights from `references/weights.md`
 5. Read all JSON state schemas from `references/schemas.md` before writing any state file
-6. **Deterministic verify** — if `.audit/verify-cmd` exists, run it once:
-   `[ -s .audit/verify-cmd ] && { bash .audit/verify-cmd; echo "verify-exit=$?"; }`
-   A **non-zero exit means the project's own build/tests are RED** — the strongest possible quality signal. Cap the category that **matches what verify-cmd runs**, not always `testing`: a test runner failing (pytest / phpunit / npm test / rspec) → cap **testing**; a type-check / compile failing (tsc / go build / mypy / cargo) → cap **logic** (and **error-handling** if the errors point there) — a red build is not a test problem. List it under CRITICAL & HIGH as "project verify-cmd fails: `<first error line>`". This is a bug in an EXISTING artifact (a red build/suite), so the Bug rule is satisfied — do NOT phrase it as "add/write tests". Exit 0 or no `verify-cmd` → no adjustment.
+6. **Deterministic verify** — if `.audit/verify-code` exists, run it once:
+   `[ -s .audit/verify-code ] && { bash .audit/verify-code; echo "verify-exit=$?"; }`
+   A **non-zero exit means the project's own build/tests are RED** — the strongest possible quality signal. Cap the category that **matches what verify-code runs**, not always `testing`: a test runner failing (pytest / phpunit / npm test / rspec) → cap **testing**; a type-check / compile failing (tsc / go build / mypy / cargo) → cap **logic** (and **error-handling** if the errors point there) — a red build is not a test problem. List it under CRITICAL & HIGH as "project verify-code fails: `<first error line>`". This is a bug in an EXISTING artifact (a red build/suite), so the Bug rule is satisfied — do NOT phrase it as "add/write tests". Exit 0 or no `verify-code` → no adjustment.
 
 ## ⛔ Bug rule — NEVER suggest new features
 

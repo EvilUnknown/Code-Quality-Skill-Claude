@@ -379,7 +379,7 @@ def render_fix_summary():
     label_w = 12
     def field(label, value):
         render_field(label, value, width, label_w)
-    for key in ['What', 'Location', 'How', 'Regression', 'Quality']:
+    for key in ['What', 'Location', 'How', 'Repro', 'Regression', 'Quality']:
         field(f"{key}:", data.get(key.lower(), ''))
     out(f"  {'─' * 56}")
     field('Remaining:', data.get('remaining', ''))
@@ -738,7 +738,9 @@ This folder holds **runtime state only**: JSON state files written by the audit 
 | `tmp.json` | helper buffer | Heredoc target before `write-json` |
 | `report.md` | the renderer | The latest rendered output — Claude reads this and pastes into the response |
 | `audit-score-history.md` | `/audit-score` | Human-readable score log |
-| `verify-cmd` | bootstrap (auto) | Project's own pass/fail check the Stop gate runs — edit or delete freely |
+| `verify-code` | bootstrap (auto) | Project's own pass/fail check the Stop gate runs — edit or delete freely |
+| `verify-baseline.json` / `.log` | `/audit fix`, `/audit-fix-all` | `verify-code` result before fixing — failures listed here are pre-existing, not regressions |
+| `repro/` | `/audit fix`, `/audit-fix-all` | Throwaway bug repro for projects without a test suite — deleted once the fix passes it |
 | `lint-cmd` | bootstrap (auto) | Project's linters folded into findings — edit or delete freely |
 | `.shadow/` | Stop gate | Private git baseline used only when the project itself has no git |
 | `.changed-files-deferred` | Stop gate | Files a runaway diff pushed out of this turn's scan — still unverified, picked up on later turns |
@@ -823,7 +825,7 @@ def detect_verify_cmd():
     )
     has_mypy = (root / 'mypy.ini').exists() or '[tool.mypy' in pyproject
     # mypy is a standalone type-check gate like tsc/go build — detect it whether or
-    # not the project also has pytest, so a mypy-only project still gets a verify-cmd.
+    # not the project also has pytest, so a mypy-only project still gets a verify-code.
     py = []
     if has_mypy:
         py.append('python3 -m mypy .')
@@ -832,7 +834,7 @@ def detect_verify_cmd():
     if py:
         parts.append(' && '.join(py))
 
-    # PHP — verify-cmd is the fast test gate only; PHPStan/Psalm are analyzers
+    # PHP — verify-code is the fast test gate only; PHPStan/Psalm are analyzers
     # that live in lint-cmd (findings), so they are not run twice.
     if (root / 'phpunit.xml').exists() or (root / 'phpunit.xml.dist').exists():
         if (root / 'artisan').exists():
@@ -941,7 +943,7 @@ def init_shadow_git():
 
 def detect_lint_cmd():
     """Auto-detect the project's static-analysis / lint tools (parity rule: only
-    tools already present here — never suggest installing one). Unlike verify-cmd
+    tools already present here — never suggest installing one). Unlike verify-code
     (a pass/fail gate), these PRODUCE per-issue findings that `/audit` folds into
     categories. Returns a list of shell commands (may be empty)."""
     root = PROJECT_ROOT
@@ -1021,10 +1023,13 @@ def bootstrap():
             sep = '' if existing == '' or existing.endswith('\n') else '\n'
             p.write_text(existing + sep + '\n'.join(lines_to_add) + '\n', encoding='utf-8')
 
-    # Auto-generate .audit/verify-cmd from the project's EXISTING tooling.
+    # Auto-generate .audit/verify-code from the project's EXISTING tooling.
     # Never overwrites one the user already wrote; delete/edit freely.
-    verify = audit / 'verify-cmd'
-    verify_note = 'none detected — write .audit/verify-cmd yourself to enable'
+    verify = audit / 'verify-code'
+    legacy = audit / 'verify-cmd'   # pre-rename name — keep the project's check
+    if legacy.exists() and not verify.exists():
+        legacy.rename(verify)
+    verify_note = 'none detected — write .audit/verify-code yourself to enable'
     if verify.exists():
         verify_note = 'already present — left untouched'
     else:
@@ -1070,7 +1075,7 @@ def bootstrap():
     print(f"  ✓ .audit/ skeleton ready in {PROJECT_ROOT}")
     print(f"    └── README.md, audit-score-history.md, findings/.gitkeep")
     print(f"    └── .gitignore + .claudeignore updated")
-    print(f"    └── verify-cmd: {verify_note}")
+    print(f"    └── verify-code: {verify_note}")
     print(f"    └── lint-cmd:   {lint_note}")
     print(f"    └── shadow git: {shadow_note}")
 
