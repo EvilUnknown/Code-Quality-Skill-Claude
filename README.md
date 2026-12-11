@@ -231,7 +231,9 @@ Open a Go/Rust/Java/anything project that has no `.audit/` — every audit hook 
 
 A project's own `RULES-CODE-QUALITY.md` (if present at the project root) **takes priority** over `~/.claude/RULES-CODE-QUALITY.md` — useful for stack-specific rules.
 
-Every audit flow also loads the project's own agent rules and skills — `CLAUDE.md` (root and nested), `.claude/skills/`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.cursor/rules/`, `.github/copilot-instructions.md`, … — and **the project wins** where they disagree: what the project allows is not a finding, what it requires is. Two things stay fixed regardless: the audit mechanics (report-only, Bug rule, output format, Stop gate) and the security floor (no hardcoded secrets, parameterized SQL, password hashing, input validation, SSRF guards). Details: `bundle/skills/audit/references/project-context.md`.
+Every audit flow also loads the project's own agent rules and skills — `CLAUDE.md` (root and nested), `.claude/skills/`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.cursor/rules/`, `.github/copilot-instructions.md`, … — and **the project wins** where they disagree: what the project allows is not a finding, what it requires is. Two things stay fixed regardless: the audit mechanics (report-only, Bug rule, output format, Stop gate) and the security floor (no hardcoded secrets, parameterized SQL, password hashing, input validation, SSRF guards). Details: `bundle/skills/audit/references/project-context.md`. When two project files disagree and neither is more specific, the audit does not guess — it raises a `[?]` decision quoting both.
+
+> ⚠️ **Name clash:** if a project has its own skill named `audit`, `audit-rescan`, `audit-fix-all` or `audit-score` in `.claude/skills/`, `/audit…` may run that one instead of this bundle's (Claude Code decides which wins). Rename the project skill to avoid it.
 
 ## No hardcoded values
 

@@ -23,7 +23,8 @@ Loading these is **reading context, not scanning**: the hidden-path skip rule (`
 - The project allows something this skill forbids (e.g. functions up to 50 lines, a `utils/` folder instead of a service layer, inline UI text) → NOT a finding.
 - The project requires something this skill does not (e.g. "all HTTP calls go through `apiClient`", "use `Result<T>` instead of throwing") → a violation in scanned code IS a finding.
 - The project changes a limit or severity → use the project's value.
-- Two project files disagree → the more specific one wins (nested `CLAUDE.md` > root `CLAUDE.md` > `AGENTS.md` / other agents' files).
+- Two project files disagree → the more specific one wins, in this fixed order only: nested `CLAUDE.md` > root `CLAUDE.md` > `AGENTS.md` / other agents' files.
+- Any other disagreement — two files at the same level (e.g. `.cursorrules` vs `.github/copilot-instructions.md`), or a project skill vs `CLAUDE.md` → do NOT pick one. Add a `decisions` entry (`[?]`) quoting both sources, e.g. `{"file": "src/order.ts:12", "question": "CLAUDE.md:30 allows 50-line functions, .cursorrules:8 says 40 — which applies?", "options": "CLAUDE.md [~]  |  .cursorrules [!]"}`, and report no finding for that rule until the user decides. Once decided, record the answer in `.audit/findings/consistency.md` so later runs reuse it.
 - Where the project says nothing, this skill's rules apply unchanged.
 
 ### What the project can NOT override
