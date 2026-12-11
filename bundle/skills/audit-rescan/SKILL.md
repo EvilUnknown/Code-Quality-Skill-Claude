@@ -33,6 +33,7 @@ judgement — runs **identically** in both modes. Gate mode drops reporting, nev
 0. **First-run bootstrap** — if `.audit/` doesn't exist yet, run:
    `python3 "$HOME/.claude/skills/audit/scripts/render.py" bootstrap`
 1. Read `RULES-CODE-QUALITY.md` (project root or `~/.claude/RULES-CODE-QUALITY.md`)
+1b. Load the project's own agent rules and skills per `~/.claude/skills/audit/references/project-context.md` — **project rules win**; include nested `CLAUDE.md` in the changed files' directories
 2. Read all `.audit/findings/<category>.md` (per-project state) to recognize already-tracked issues
 3. Determine the changed files:
    - **Gate run** (`FCODE_RESCAN_RUNNING` is set) → read the authoritative list the Stop gate just wrote to `.audit/.changed-files`. Scan **exactly** that list — the gate may have capped a runaway diff (`FCODE_MAX_DIFF_FILES`, default 40) and parked the remainder in `.audit/.changed-files-deferred`; those are the *next* turns' work, not yours.

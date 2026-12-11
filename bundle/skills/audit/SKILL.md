@@ -18,6 +18,7 @@ Fixing happens in a separate skill (`audit-fix-all`) or via `/audit fix`.
    ```
    This is idempotent — safe to call even when `.audit/` already exists.
 1. Read `RULES-CODE-QUALITY.md` (project root) — the project's quality rules
+1b. Load the project's own agent rules and skills (`CLAUDE.md`, `AGENTS.md`, `.claude/skills/`, `.cursorrules`, …) per `references/project-context.md` — **project rules win** over this skill's
 2. Read all existing JSON state files in `.audit/` — continue from prior sessions
 3. NEVER scan files inside `.audit/` or `.claude/` — these are tooling, not source
 

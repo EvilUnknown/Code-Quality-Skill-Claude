@@ -14,6 +14,7 @@ Read the entire codebase and produce an overall score out of 10 across 12 weight
 0. **First-run bootstrap** — if `.audit/` doesn't exist yet, run:
    `python3 "$HOME/.claude/skills/audit/scripts/render.py" bootstrap`
 1. Read `RULES-CODE-QUALITY.md` (project root or `~/.claude/RULES-CODE-QUALITY.md`)
+1b. Load the project's own agent rules and skills per `~/.claude/skills/audit/references/project-context.md` — **project rules win**; do not dock points for what the project explicitly allows
 2. Read all `.audit/findings/<category>.md` (per-project state) — open issues per category
 3. Read `.audit/*.json` — runtime state from prior scans
 4. Read category weights from `references/weights.md`

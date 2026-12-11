@@ -15,6 +15,7 @@ Auto-fix every `[!]` item across all 11 categories, in priority order, until non
    `python3 "$HOME/.claude/skills/audit/scripts/render.py" bootstrap`
    (Note: with empty findings, this skill has nothing to fix — run `/audit all` first.)
 1. Read `RULES-CODE-QUALITY.md` (project root or `~/.claude/RULES-CODE-QUALITY.md`) — quality rules
+1b. Load the project's own agent rules and skills per `~/.claude/skills/audit/references/project-context.md` — **project rules win**; every fix must follow them
 2. Read all `~/.claude/skills/audit/references/<category>.md` (rule definitions) and `.audit/findings/<category>.md` (open issues from prior scans)
 3. Read `.audit/*.json` — runtime state from prior `/audit all` run
 

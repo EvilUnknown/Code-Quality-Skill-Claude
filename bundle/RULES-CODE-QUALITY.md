@@ -7,6 +7,8 @@
 > **Companion file** — `~/.claude/RULES-examples.md` (NOT auto-loaded): concrete code samples per stack. Use the Read tool to fetch it **on demand** when you need a concrete example for one of the rules below — e.g. "the correct null-guard pattern for Django" → Read it and grep that section. It is deliberately kept out of session context (1100+ lines) to save tokens.
 >
 > **If your project uses a different stack** (Go, Rust, Java, Ruby, etc.): treat the rules below as **principles, not literal stack-specific examples**. The rules on duplication, error handling, security, performance, and dead code apply universally. Drop a project-local `RULES-CODE-QUALITY.md` in your project root to override or replace this global one for stack-specific conventions.
+>
+> **Project rules come first.** If the project has its own agent rules or skills (`CLAUDE.md`, `AGENTS.md`, `.claude/skills/`, `.cursorrules`, `.github/copilot-instructions.md`, …), load them together with this file — and where they disagree, **the project wins**. Full list and priority order: `~/.claude/skills/audit/references/project-context.md`.
 
 ---
 
@@ -27,6 +29,7 @@ Still audited (do NOT skip):
 - NEVER scan, analyze, or report issues in hidden files/folders **other than** `.env*` and `.github/`
 - NEVER announce reading or writing files in the skipped paths
 - When running any audit command — skip all hidden paths except `.env*` and `.github/`
+- Skipping is about *reporting issues in* these paths. Agent rule files inside them (`.claude/skills/`, `.cursor/rules/`, …) are still READ as project context — see `references/project-context.md`
 
 ## ⚠️ MANDATORY WORKFLOW — READ THIS BEFORE DOING ANYTHING
 
@@ -34,6 +37,7 @@ Still audited (do NOT skip):
 - [!] Read this entire RULES-CODE-QUALITY.md from top to bottom
 - [!] Read all `.audit/findings/<category>.md` files — continue from where the last session stopped
 - [!] Read all existing files relevant to the task — do not assume conventions
+- [!] Load the project's own agent rules and skills (`CLAUDE.md`, `AGENTS.md`, `.claude/skills/`, …) — they override this file (see `~/.claude/skills/audit/references/project-context.md`)
 - [!] **State the plan explicitly** before writing anything:
   - What files will be created or modified?
   - What existing logic can be reused — not rewritten?

@@ -15,6 +15,7 @@ This creates the full structure (`.audit/README.md`, `.audit/audit-score-history
 ## Steps
 
 1. **Read the rule reference** — `references/<category>.md` (relative to SKILL.md, lives in `~/.claude/skills/audit/references/`)
+1a. **Load project context** — the project's `CLAUDE.md`, `AGENTS.md`, `.claude/skills/`, other agents' rule files, per `references/project-context.md`. Project rules override the category reference wherever they disagree.
 1b. **Run the project's linters** — if `.audit/lint-cmd` exists, run it (`bash .audit/lint-cmd 2>&1`) and fold any reported issue that maps to **this category** into findings (ESLint `no-unused-vars`→dead-code, `complexity`→readability; PHPStan/Psalm→logic/error-handling; RuboCop security cops→security; …). Deterministic, high-confidence — dedup against the LLM scan. If the output is very long, itemize this category's issues and note the untruncated total (no silent caps). Parity rule: only tools already in the project; never propose installing one.
 2. **Scan the codebase** for that category's checks. **Skip hidden files/folders** (any path component starting with a dot) **EXCEPT `.env*` and `.github/`**, which stay auditable. So `.audit/`, `.claude/`, `.git/`, `.vscode/`, `.venv/`, `.idea/`, … are skipped; `.env*` (committed secrets) and `.github/` (CI security) are still scanned.
 3. **Per file** — apply the 5-Angle review (see `perspective.md`):
