@@ -119,6 +119,8 @@ The 1-hop AI scan can miss breakage that propagates 2+ hops (A changes → B for
 
 `<project>/.audit/verify-code` holds any shell command(s); non-zero exit blocks the turn.
 
+**Pre-existing failures don't block.** `/audit fix` and `/audit-fix-all` run `verify-code` before editing and save its output to `.audit/verify-baseline.log`. If the suite was already red, the gate blocks only when the output shows a failure line that is not in that baseline (timings ignored, counts compared); a timeout always blocks. The baseline is deleted as soon as `verify-code` passes. Projects bootstrapped before the rename keep working — an old `.audit/verify-cmd` is moved to `verify-code` automatically.
+
 **Auto-generated on bootstrap**: the first `/audit` call detects tools the project ALREADY has (tsconfig → `tsc`, real `npm test`, pytest/mypy config, `vendor/bin/phpstan` + phpunit.xml/artisan, go.mod, Cargo.toml, gradlew/pom.xml, Gemfile+spec/, .sln, pubspec.yaml → `dart`/`flutter analyze`, svelte/astro deps → their checkers) and writes `verify-code` accordingly — parity rule, nothing is ever installed. Edit or delete freely; a file you wrote yourself is never overwritten. No tooling detected → falls back to a parse/compile check (see below). Per stack:
 
 ```bash

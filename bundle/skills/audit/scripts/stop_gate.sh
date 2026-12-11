@@ -9,6 +9,9 @@
 # Only source-code changes count (code extensions, hidden paths excluded except
 # .env* and .github/). Files under .audit/ this reads or writes:
 #   verify-code         project's own pass/fail check (opt-in); non-zero → block
+#                       unless every failure is already in verify-baseline.log
+#   verify-baseline.log verify-code output captured by /audit fix before editing;
+#                       its failures are pre-existing. Removed once verify-code passes
 #   lint-cmd            project's linters (run diff-scoped by the rescan skill)
 #   .changed-files      authoritative diff list handed to the rescan; removed after
 #   scan-issues.json    findings the rescan writes; read for the block verdict
@@ -325,16 +328,40 @@ timed() {
   fi
 }
 
+# verify_preexisting — reads verify-code output on stdin; succeeds only when every
+# failure line in it was already in verify-baseline.log, i.e. this change added no
+# new failure. Timing figures are stripped so "in 0.31s" vs "in 0.29s" still match;
+# counts are kept, so "2 failed" vs "1 failed" is new. Fails closed: no baseline or
+# no recognisable failure line → treated as new.
+verify_preexisting() {
+  [ -s "$A/verify-baseline.log" ] || return 1
+  python3 -c '
+import re, sys
+fail = re.compile(r"fail|error|✗|✖", re.I)
+timing = re.compile(r"\(?\b\d+(\.\d+)?\s*(ms|s|sec|seconds)\b\)?")
+def failures(text):
+    return {timing.sub("", l).strip() for l in text.splitlines() if fail.search(l)}
+base = failures(open(sys.argv[1], encoding="utf-8", errors="replace").read())
+cur = failures(sys.stdin.read())
+sys.exit(0 if cur and cur <= base else 1)' "$A/verify-baseline.log"
+}
+
 # ── Deterministic verify (opt-in) ────────────────────────────────────────────
 # If the project declares its own check command in .audit/verify-code (e.g.
 # "npx tsc --noEmit && npm test --silent" or "python -m pytest -q"), run it
 # FIRST: it is deterministic and catches transitive (2+ hop) breakage the
 # 1-hop AI scan cannot see — and a failure blocks before spending an LLM call.
 # Timeout: FCODE_VERIFY_TIMEOUT seconds (default 300); timeout counts as fail.
+# A red suite that was already red before the fix (verify-baseline.log) does not
+# block — the fix did not cause it — but a timeout (SIGALRM → 142) always does.
 if [ -s "$A/verify-code" ]; then
   VOUT=$( (cd "$PROJ" && timed "${FCODE_VERIFY_TIMEOUT:-300}" bash "$A/verify-code") 2>&1 )
   VRC=$?
-  if [ "$VRC" -ne 0 ]; then
+  if [ "$VRC" -eq 0 ]; then
+    rm -f "$A/verify-baseline.log" "$A/verify-baseline.json"   # old failures gone
+  elif [ "$VRC" -ne 142 ] && printf '%s' "$VOUT" | verify_preexisting; then
+    glog verify-preexisting
+  else
     record_block verify
     printf '%s' "$VOUT" | tail -c 1200 | VRC="$VRC" python3 -c 'import json,os,sys; tail=sys.stdin.buffer.read().decode("utf-8","replace"); print(json.dumps({"decision":"block","reason":"[fcode] .audit/verify-code failed (exit "+os.environ["VRC"]+") - the project typecheck/tests reject this change (this catches breakage beyond the diff, at any depth). FIX the failures, then finish. Output tail:\n"+tail}))' | emit_block
     exit 0
