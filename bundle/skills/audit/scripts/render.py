@@ -379,7 +379,7 @@ def render_fix_summary():
     label_w = 12
     def field(label, value):
         render_field(label, value, width, label_w)
-    for key in ['What', 'Location', 'How', 'Regression', 'Quality']:
+    for key in ['What', 'Location', 'How', 'Repro', 'Regression', 'Quality']:
         field(f"{key}:", data.get(key.lower(), ''))
     out(f"  {'─' * 56}")
     field('Remaining:', data.get('remaining', ''))
@@ -739,6 +739,8 @@ This folder holds **runtime state only**: JSON state files written by the audit 
 | `report.md` | the renderer | The latest rendered output — Claude reads this and pastes into the response |
 | `audit-score-history.md` | `/audit-score` | Human-readable score log |
 | `verify-code` | bootstrap (auto) | Project's own pass/fail check the Stop gate runs — edit or delete freely |
+| `verify-baseline.json` / `.log` | `/audit fix`, `/audit-fix-all` | `verify-code` result before fixing — failures listed here are pre-existing, not regressions |
+| `repro/` | `/audit fix`, `/audit-fix-all` | Throwaway bug repro for projects without a test suite — deleted once the fix passes it |
 | `lint-cmd` | bootstrap (auto) | Project's linters folded into findings — edit or delete freely |
 | `.shadow/` | Stop gate | Private git baseline used only when the project itself has no git |
 | `.changed-files-deferred` | Stop gate | Files a runaway diff pushed out of this turn's scan — still unverified, picked up on later turns |

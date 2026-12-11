@@ -6,6 +6,8 @@ After each fix iteration, verify all post-fix steps completed before looping.
 
 ```json
 {"title":"CHECKPOINT — Iteration N/TOTAL","items":[
+  {"label":"Bug reproduced before fix, or repro na with reason (STEP 3)","done":false},
+  {"label":"Repro passes after fix; verify-code no new failure vs baseline (STEP 4)","done":false},
   {"label":"Per-edit gate (STEP 4 — PostToolUse grep) clean","done":false,"display":false},
   {"label":"End-of-turn gate (STEP 5 — Stop hook rescan) clean","done":false,"display":false},
   {"label":"RULES-CODE-QUALITY.md violations reported to user? (STEP 5)","done":false},

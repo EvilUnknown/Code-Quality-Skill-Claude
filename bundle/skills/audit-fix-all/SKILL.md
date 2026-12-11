@@ -18,6 +18,7 @@ Auto-fix every `[!]` item across all 11 categories, in priority order, until non
 1b. Load the project's own agent rules and skills per `~/.claude/skills/audit/references/project-context.md` — **project rules win**; every fix must follow them
 2. Read all `~/.claude/skills/audit/references/<category>.md` (rule definitions) and `.audit/findings/<category>.md` (open issues from prior scans)
 3. Read `.audit/*.json` — runtime state from prior `/audit all` run
+4. **Run baseline** — run `.audit/verify-code` once before the first fix and write `.audit/verify-baseline.json` (see `fix-flow.md` → Before/after check). Failures already there are pre-existing, not caused by this run.
 
 ## Configuration
 
@@ -50,7 +51,7 @@ If every 🔴/🟡/🔵 across the 11 `.audit/findings/<category>.md` files is `
 ```bash
 [ -s .audit/verify-code ] && { bash .audit/verify-code; echo "verify-exit=$?"; }
 ```
-If `verify-code` exits non-zero, the build/tests are RED even though every finding is marked fixed — a fix broke something. Do NOT declare complete: add the failure to `.audit/findings/testing.md` as `[!]` and keep looping. Only when findings are all resolved AND `verify-code` passes (or is absent):
+If `verify-code` exits non-zero, compare its failures with `.audit/verify-baseline.json`. A failure **not** in the baseline means a fix broke something: do NOT declare complete — add it to `.audit/findings/testing.md` as `[!]` and keep looping. Failures that were already in the baseline are pre-existing: list them in the final report, but do not loop on them. Only when findings are all resolved AND `verify-code` has no failure beyond the baseline (or is absent):
 
 ```
 ✅ QUALITY_COMPLETE — all issues resolved
@@ -110,6 +111,8 @@ Then skip to next item.
 
 3. Snapshot — note for the affected file(s):
    - Imports in use, function signatures, API response format, async chains, existing error handling
+4. **Reproduce** — show the bug before editing, per `fix-flow.md` → Before/after check (failing test if the project has a test suite, throwaway `.audit/repro/` otherwise, `na` with a reason for static findings).
+   - Runtime bug (Security/Logic/Performance/Error Handling) that does **not** reproduce → mark `⚠️ [?]` with `"could not reproduce: <what was tried>"`, emit the decision block above, skip. Unattended runs never fix a bug they could not show.
 
 ### Fix rule — minimum viable change
 
@@ -125,6 +128,10 @@ Then skip to next item.
 ### STEP 4 — Regression check
 
 The `PostToolUse` hook runs a fast deterministic gate on every Write/Edit — it blocks on high-confidence mechanical violations (hardcoded secrets, debug/dump statements, weak md5/sha1). If it blocks → fix immediately, re-run.
+
+Then the after-check (`fix-flow.md` → Before/after check, step 3):
+- Re-run the repro → must PASS. Still failing → the fix is wrong; revise it, do not mark `[x]`.
+- Re-run `verify-code` → no failure beyond `.audit/verify-baseline.json`. A new failure → fix it before moving on.
 
 ### STEP 5 — Quality gate
 

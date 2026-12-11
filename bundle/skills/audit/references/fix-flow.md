@@ -32,6 +32,33 @@ Before touching code, note for the affected file(s):
 - Async chains and `await` positions
 - Existing error handling
 
+## Before/after check — baseline + reproduce
+
+A fix is only proven when the bug is shown **before** and gone **after**. Do both steps before editing the code.
+
+**1. Baseline.** If `.audit/verify-code` exists, run it now — before any edit — and record the result:
+
+```bash
+[ -s .audit/verify-code ] && { bash .audit/verify-code > .audit/verify-baseline.log 2>&1; echo "verify-exit=$?"; }
+```
+
+Write `.audit/verify-baseline.json`: `{"date": "YYYY-MM-DD", "exit": 0, "failing": ["<test/check id>", …]}`. If the baseline is already red, those failures are **pre-existing** — they are not caused by the fix and are not a regression.
+
+**2. Reproduce.** Show the bug happening, picking the first that applies:
+
+- **Project has a test suite** → write a test that exercises the reported bug and run it: it must **FAIL** now. It ships with the fix and does not count toward the 2-file / 50-line cap.
+- **No test suite** → write a throwaway repro (script, CLI call, `curl`, …) under `.audit/repro/` and run it: it must show the wrong behaviour now. Do NOT add it to the project — writing a project's first tests is *extend*, not *fix*.
+- **Not reproducible by execution** → `repro: "na — <reason>"`. Expected for static findings (Readability, Dead Code, Duplicate, Consistency, hardcoded values/secrets), where the rescan no longer flagging it is the after-check. Also allowed for runtime bugs that genuinely cannot be triggered locally (race, prod-only data) — say why.
+
+If a runtime bug (Security, Logic, Performance, Error Handling) was expected to reproduce but the repro **passes** before the fix → the finding may be wrong. Do NOT fix; mark it `⚠️ [?]` with `"could not reproduce: <what was tried>"`.
+
+**3. After the fix**, re-run both:
+
+- The repro must now **PASS** (bad behaviour gone). Still failing → the fix is wrong; do not mark `[x]`.
+- `verify-code` must show **no failure that is not in `verify-baseline.json`**. A new failure → `regression: "fail"`, fix it before finishing.
+
+Delete `.audit/repro/` once the after-check passes.
+
 ## Fix rule — minimum viable change
 
 - Fix ONLY the reported issue
@@ -65,6 +92,7 @@ Write `.audit/fix-summary.json`:
   "what": "🟡 Logic — missing is_array() before $team[group]",
   "location": "national-standings-tables.php:59",
   "how": "Added is_array() guard before foreach loop",
+  "repro": "pass — tests/StandingsTest.php::testNonArrayGroup red → green",
   "regression": "pass|fail|na",
   "quality": "pass|fail|na",
   "remaining": "🔴 0   🟡 4   🔵 8   ⚠️ 2",
@@ -74,7 +102,10 @@ Write `.audit/fix-summary.json`:
 
 ⚠️ `what`, `location`, `how` are 3 separate fields — do NOT merge.
 
-For an item marked `[~]` intentional (not actually fixed), still write all 7 fields with `regression: "na"`, `quality: "na"`, and `how` explaining why it's intentional.
+- `repro` — `"<pass|fail|na> — <evidence>"`: `pass` = failed before the fix and passes after; `fail` = still failing after; `na` = not reproducible by execution, with the reason (see **Before/after check**).
+- `regression` — `pass` = `verify-code` has no failure beyond `verify-baseline.json`; `na` = no `verify-code`.
+
+For an item marked `[~]` intentional (not actually fixed), still write all 8 fields with `repro: "na"`, `regression: "na"`, `quality: "na"`, and `how` explaining why it's intentional.
 
 Render: `python3 .claude/skills/audit/scripts/render.py fix-summary` → paste `report.md`.
 
